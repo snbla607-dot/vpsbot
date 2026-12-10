@@ -13584,6 +13584,13 @@ HELP_CATEGORIES: Dict[str, Dict[str, Any]] = {
             (f"{PREFIX}graph <container>", "ASCII CPU/RAM history chart for your server"),
             (f"{PREFIX}vpsinfo <name>", "Admin: full server dossier"),
             (f"{PREFIX}vps-uptime <name>", "How long a container has been running"),
+            (f"{PREFIX}vps-health <number>", "Read-only health report for your VPS"),
+            (f"{PREFIX}vps-disk <number>", "Filesystem and inode usage"),
+            (f"{PREFIX}vps-memory <number>", "RAM and swap usage"),
+            (f"{PREFIX}vps-cpu <number>", "CPU count and load"),
+            (f"{PREFIX}vps-services <number>", "Failed system services"),
+            (f"{PREFIX}vps-updates <number>", "Preview available updates without installing"),
+            (f"{PREFIX}vps-firewall <number>", "Inspect guest firewall rules"),
         ],
     },
     "admin": {
@@ -13611,6 +13618,19 @@ HELP_CATEGORIES: Dict[str, Dict[str, Any]] = {
             (f"{PREFIX}apply-permissions <name>", "Fix Docker / FUSE / nesting"),
             (f"{PREFIX}repair-ports <name>", "Rebuild port forwards"),
             (f"{PREFIX}migrate-vps <name> <node>", "Move a container to another node"),
+            (f"{PREFIX}host-disk", "Host filesystem usage"),
+            (f"{PREFIX}host-memory", "Host RAM and swap usage"),
+            (f"{PREFIX}host-cpu", "Host CPU and load details"),
+            (f"{PREFIX}host-network", "Host interfaces and routes"),
+            (f"{PREFIX}host-firewall", "Read-only host firewall inspection"),
+            (f"{PREFIX}host-security", "Security service and kernel setting overview"),
+            (f"{PREFIX}lxd-images", "List cached LXD images"),
+            (f"{PREFIX}lxd-profiles", "List LXD profiles"),
+            (f"{PREFIX}lxd-storage", "List LXD storage pools"),
+            (f"{PREFIX}lxd-networks", "List LXD networks"),
+            (f"{PREFIX}lxd-operations", "List active LXD operations"),
+            (f"{PREFIX}lxd-projects", "List LXD projects"),
+            (f"{PREFIX}lxd-snapshots <container>", "List snapshots for a managed container"),
         ],
     },
     "ops": {
@@ -14253,8 +14273,9 @@ async def advanced_host_firewall(ctx: commands.Context) -> None:
     elif shutil.which("iptables"):
         argv = ["iptables", "-S"]
     else:
-        argv = ["uname", "-a"]
-    await _advanced_host_report(ctx, "Host Firewall", [("Firewall status (fallback to host info if unavailable)", argv)])
+        await ctx.send(embed=warning_embed("Firewall Tool Missing", "Install UFW, nftables or iptables to inspect host firewall rules."))
+        return
+    await _advanced_host_report(ctx, "Host Firewall", [("Firewall status", argv)])
 
 
 @bot.command(name="host-security")
