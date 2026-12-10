@@ -151,6 +151,7 @@ spinner "$!" "Installing Git, Python and system packages"
 echo -e "${GREEN}  ✔ System dependencies installed${NC}"
 watermark
 echo -e "${CYAN}  ℹ Checking LXD host runtime...${NC}"
+LXD_FRESH_INSTALL=0
 if command -v lxc >/dev/null 2>&1 && timeout 12 lxc info >/dev/null 2>&1; then
     echo -e "${GREEN}  ✔ Existing LXD daemon detected; keeping its configuration${NC}"
 else
@@ -158,17 +159,22 @@ else
         (apt-get install -y snapd >/dev/null 2>&1) &
         spinner "$!" "Installing snapd for LXD"
     fi
-    if ! command -v lxc >/dev/null 2>&1; then
+    if ! command -v lxd >/dev/null 2>&1; then
         (snap install lxd --channel=latest/stable >/dev/null 2>&1) &
         spinner "$!" "Installing LXD from the stable channel"
+        LXD_FRESH_INSTALL=1
     fi
     if command -v snap >/dev/null 2>&1; then snap start lxd >/dev/null 2>&1 || true; fi
     if command -v lxd >/dev/null 2>&1; then
         (lxd waitready --timeout=60 >/dev/null 2>&1) &
         spinner "$!" "Waiting for LXD daemon"
         if ! timeout 12 lxc info >/dev/null 2>&1; then
-            (lxd init --auto >/dev/null 2>&1) &
-            spinner "$!" "Initializing fresh LXD host with safe defaults"
+            if [[ "$LXD_FRESH_INSTALL" -eq 1 ]]; then
+                (lxd init --auto >/dev/null 2>&1) &
+                spinner "$!" "Initializing fresh LXD host with safe defaults"
+            else
+                echo -e "${YELLOW}  ⚠ Existing LXD installation is not responding; leaving its configuration unchanged.${NC}"
+            fi
         fi
     fi
 fi
