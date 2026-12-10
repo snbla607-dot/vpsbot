@@ -95,6 +95,37 @@ The customized branch adds the following commands:
 - `!status-image` — send a PNG chart of live host CPU, RAM and disk utilization (admin only).
 - `!lxd-status` — inspect local LXD daemon version, container counts, storage pools and networks (admin only).
 
+### 20 additional operations features
+
+**Host diagnostics (admin only)**
+- `!host-disk` — filesystem and mount usage.
+- `!host-memory` — RAM and swap details.
+- `!host-cpu` — load, logical CPU count and processor information.
+- `!host-network` — host interfaces and routes.
+- `!host-firewall` — read-only UFW/nftables/iptables inspection.
+- `!host-security` — security-service and kernel network-setting overview.
+
+**LXD inventory (admin only)**
+- `!lxd-images` — cached images.
+- `!lxd-profiles` — profiles.
+- `!lxd-storage` — storage pools.
+- `!lxd-networks` — networks.
+- `!lxd-operations` — tracked operations.
+- `!lxd-projects` — projects.
+- `!lxd-snapshots <container>` — snapshots for a container registered in the bot database.
+
+**Your VPS diagnostics (owner only)**
+Use the VPS number shown by `!myvps`:
+- `!vps-health <number>` — uptime, memory and filesystem overview.
+- `!vps-disk <number>` — filesystem and inode usage.
+- `!vps-memory <number>` — RAM and swap.
+- `!vps-cpu <number>` — CPU count and load.
+- `!vps-services <number>` — failed services (systemd/OpenRC).
+- `!vps-updates <number>` — read-only package update preview; does not install updates.
+- `!vps-firewall <number>` — read-only guest firewall inspection.
+
+All 20 additions are diagnostics only. Host/LXD commands require bot-admin access; guest diagnostics resolve the caller's own VPS list and do not accept arbitrary shell commands. Output is secret-scrubbed before being sent to Discord.
+
 ### Optional environment settings
 
 Copy these into `.env` and configure them:
