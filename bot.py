@@ -11519,7 +11519,7 @@ async def lxd_status(ctx: commands.Context) -> None:
         containers = await run_lxc_command("", "list --format csv -c n,s", timeout=30)
     except Exception as exc:
         await _safe_edit(message, embed=error_embed("LXD Unavailable",
-            "The local LXD daemon did not respond. Check `snap services lxd` and `lxc info`.\\n\\n" + user_error_text(exc, 500)))
+            "The local LXD daemon did not respond. Check `snap services lxd` and `lxc info`.\n\n" + user_error_text(exc, 500)))
         return
     names = [line.strip() for line in containers.splitlines() if line.strip()]
     running = sum(1 for line in names if line.rsplit(",", 1)[-1].strip().upper() == "RUNNING")
