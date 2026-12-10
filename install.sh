@@ -160,6 +160,7 @@ spinner "$!" "Installing Git, Python and system packages"
 echo -e "${GREEN}  ✔ System dependencies installed${NC}"
 watermark
 echo -e "${CYAN}  ℹ Checking LXD host runtime...${NC}"
+export PATH="/snap/bin:$PATH"
 LXD_FRESH_INSTALL=0
 if command -v lxc >/dev/null 2>&1 && timeout 12 lxc info >/dev/null 2>&1; then
     echo -e "${GREEN}  ✔ Existing LXD daemon detected; keeping its configuration${NC}"
