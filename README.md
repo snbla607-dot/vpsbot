@@ -41,7 +41,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/snbla607-dot/vpsbot/customiz
 
 The installer downloads the application and starts an interactive setup wizard. You enter the Discord token, main admin ID, optional VPS role ID, VPS public IP/hostname, command prefix, storage pool, Web SSH settings, and extra owner IDs during installation. The token is hidden while typing.
 
-The installer downloads the customized branch, installs system packages, checks for an existing LXD daemon, installs LXD from the Snap stable channel when needed, and runs `lxd init --auto` only when a fresh daemon is detected. It installs the Python runtime dependencies (including Matplotlib for PNG charts), writes `/opt/sanity/.env` with permissions `600`, and creates/enables the `sanity` systemd service.
+The installer downloads the customized branch, installs system packages, checks for an existing LXD daemon, installs LXD from the Snap stable channel when needed, and runs `lxd init --auto` only after a fresh LXD install. Existing LXD configuration is not reinitialized. It installs all Python runtime dependencies (including Matplotlib for PNG charts), securely prompts for an optional AI API key and public WebSSH URL, writes `/opt/sanity/.env` with permissions `600`, and creates/enables the `sanity` systemd service.
 
 ## What you need before installing
 
