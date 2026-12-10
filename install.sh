@@ -135,6 +135,15 @@ prompt_secret() {
 valid_discord_id() {
     [[ "$1" =~ ^[0-9]{15,25}$ ]]
 }
+prompt_optional_secret() {
+    local var_name="$1" prompt_text="$2" value=""
+    echo -e "${YELLOW}  ➤ ${BOLD}${var_name}${NC}"
+    echo -e "${DIM}    ${prompt_text}${NC}"
+    read -r -s -p "    ${var_name} (leave blank to skip): " value
+    echo
+    printf -v "$var_name" "%s" "$value"
+    echo
+}
 
 # ─────────────── STEP 1: DEPENDENCIES ───────────────
 section "1/7" "Installing System Dependencies"
@@ -163,6 +172,7 @@ else
         (snap install lxd --channel=latest/stable >/dev/null 2>&1) &
         spinner "$!" "Installing LXD from the stable channel"
         LXD_FRESH_INSTALL=1
+        export PATH="/snap/bin:$PATH"
     fi
     if command -v snap >/dev/null 2>&1; then snap start lxd >/dev/null 2>&1 || true; fi
     if command -v lxd >/dev/null 2>&1; then
@@ -330,6 +340,10 @@ prompt_value "WEBSSH_ALLOW_PRIVATE_HOSTS" "Allow private hosts (true/false)" "tr
 prompt_value "WEBSSH_DEFAULT_PIN" "Enable random PIN by default (true/false)" "false"
 prompt_value "WEBSSH_PIN_ATTEMPTS" "Maximum PIN attempts" "5"
 prompt_value "WEBSSH_CONNECT_TIMEOUT" "Connection timeout in seconds" "15"
+prompt_value "WEBSSH_PUBLIC_URL" "Public WebSSH landing URL (optional HTTPS URL)" ""
+prompt_optional_secret "AI_API_KEY" "Optional OpenAI-compatible API key for !ai-fix"
+prompt_value "AI_API_URL" "AI Chat Completions endpoint" "https://api.openai.com/v1/chat/completions"
+prompt_value "AI_MODEL" "AI model name" "gpt-4o-mini"
 
 # Timeouts and stats
 echo -e "${MAGENTA}${BOLD}  ╭─── SYSTEM SETTINGS ───╮${NC}"
@@ -354,6 +368,8 @@ export PUBLIC_VPS_RENEWAL_WINDOW_DAYS PUBLIC_VPS_COOLDOWN_HOURS RATE_LIMIT_COOLD
 export RATE_LIMIT_MAX_VIOLATIONS RATE_LIMIT_ABUSE_TIMEOUT HOST_MOTD WEBSSH_HOST WEBSSH_PORT
 export WEBSSH_SERVER_IP WEBSSH_URL_FORMAT WEBSSH_SESSION_TTL WEBSSH_MAX_SESSIONS WEBSSH_SESSION_MAX_PER_IP
 export WEBSSH_ALLOW_PRIVATE_HOSTS WEBSSH_DEFAULT_PIN WEBSSH_PIN_ATTEMPTS WEBSSH_CONNECT_TIMEOUT
+WEBSSH_PUBLIC_URL AI_API_KEY AI_API_URL AI_MODEL
+export WEBSSH_PUBLIC_URL AI_API_KEY AI_API_URL AI_MODEL
 export LXC_TIMEOUT_DEFAULT COMMAND_TIMEOUT_SECONDS MANAGE_PANEL_TIMEOUT CONSOLE_PANEL_TIMEOUT
 export STATS_REFRESH_SECONDS MAX_LIVE_REFRESHES OWNER_IDS
 
@@ -401,7 +417,7 @@ for key in keys:
 path.write_text("\n".join(out) + "\n")
 path.chmod(0o600)
 PY
-unset DISCORD_TOKEN
+unset DISCORD_TOKEN AI_API_KEY
 
 echo
 echo -e "${GREEN}${BOLD}  ✔ Sanity .env configuration saved${NC}"
