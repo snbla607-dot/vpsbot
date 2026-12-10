@@ -82,3 +82,34 @@ systemctl restart sanity
 - If a token was ever exposed publicly, revoke it in the Discord Developer Portal and generate a replacement.
 - Keep `/opt/sanity/.env` private (`600`).
 - Keep Web SSH behind appropriate firewall rules or a trusted reverse proxy.
+
+
+## Billi.v advanced customization
+
+The customized branch adds the following commands:
+
+- `!webssh-link` — show the public WebSSH landing page.
+- `!webssh-link set https://ssh.example.com` — set the public landing URL (admin only; saved in the bot settings database).
+- `!sshx [vps_number]` — start the SSHX CLI inside one of your own running VPS containers and return its session URL when available. SSHX must already be installed inside that VPS.
+- `!ai-fix <error>` — request a cautious diagnosis from an OpenAI-compatible API. The bot scrubs known secret patterns and never executes AI suggestions.
+- `!status-image` — send a PNG chart of live host CPU, RAM and disk utilization (admin only).
+
+### Optional environment settings
+
+Copy these into `.env` and configure them:
+
+```env
+BOT_DEVELOPER=Customized by @billi.v
+WEBSSH_PUBLIC_URL=https://ssh.example.com
+AI_API_KEY=
+AI_API_URL=https://api.openai.com/v1/chat/completions
+AI_MODEL=gpt-4o-mini
+```
+
+For PNG status charts, install Matplotlib in the bot's virtual environment:
+
+```bash
+/path/to/venv/bin/pip install matplotlib
+```
+
+**Security notes:** WebSSH public URLs are landing-page links, not bearer session tokens. SSHX URLs grant terminal access to whoever possesses the link; share them privately and stop sessions after use. AI diagnostics send the supplied, secret-redacted error text to the configured API provider. AI-generated fixes are advisory and are never run automatically.
