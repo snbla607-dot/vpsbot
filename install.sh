@@ -8,6 +8,7 @@ APP_NAME="Sanity"
 REPO_URL="https://github.com/snbla607-dot/vpsbot.git"
 INSTALL_DIR="/opt/sanity"
 SERVICE_NAME="sanity"
+REPO_BRANCH="${REPO_BRANCH:-customized/billi-v-advanced}"
 
 # ─────────────── COLORS ───────────────
 RED='\033[0;31m'
@@ -149,20 +150,52 @@ spinner "$!" "Installing Git, Python and system packages"
 
 echo -e "${GREEN}  ✔ System dependencies installed${NC}"
 watermark
+echo -e "${CYAN}  ℹ Checking LXD host runtime...${NC}"
+if command -v lxc >/dev/null 2>&1 && timeout 12 lxc info >/dev/null 2>&1; then
+    echo -e "${GREEN}  ✔ Existing LXD daemon detected; keeping its configuration${NC}"
+else
+    if ! command -v snap >/dev/null 2>&1; then
+        (apt-get install -y snapd >/dev/null 2>&1) &
+        spinner "$!" "Installing snapd for LXD"
+    fi
+    if ! command -v lxc >/dev/null 2>&1; then
+        (snap install lxd --channel=latest/stable >/dev/null 2>&1) &
+        spinner "$!" "Installing LXD from the stable channel"
+    fi
+    if command -v snap >/dev/null 2>&1; then snap start lxd >/dev/null 2>&1 || true; fi
+    if command -v lxd >/dev/null 2>&1; then
+        (lxd waitready --timeout=60 >/dev/null 2>&1) &
+        spinner "$!" "Waiting for LXD daemon"
+        if ! timeout 12 lxc info >/dev/null 2>&1; then
+            (lxd init --auto >/dev/null 2>&1) &
+            spinner "$!" "Initializing fresh LXD host with safe defaults"
+        fi
+    fi
+fi
+if command -v lxc >/dev/null 2>&1 && timeout 12 lxc info >/dev/null 2>&1; then
+    echo -e "${GREEN}  ✔ LXD is responding${NC}"
+    echo -e "${CYAN}  ℹ Storage pools:${NC}"
+    lxc storage list 2>/dev/null || true
+    echo -e "${CYAN}  ℹ Networks:${NC}"
+    lxc network list 2>/dev/null || true
+else
+    echo -e "${YELLOW}  ⚠ LXD is not responding yet. Check: snap services lxd; lxc info${NC}"
+fi
+watermark
 
 # ─────────────── STEP 2: REPOSITORY ───────────────
 section "2/7" "Downloading Sanity Repository"
 
 if [[ -d "$INSTALL_DIR/.git" ]]; then
     echo -e "${YELLOW}  ⚠ Existing Sanity installation found. Updating files...${NC}"
-    (git -C "$INSTALL_DIR" fetch --depth 1 origin main >/dev/null 2>&1 &&
-     git -C "$INSTALL_DIR" reset --hard origin/main >/dev/null 2>&1) &
+    (git -C "$INSTALL_DIR" fetch --depth 1 origin "$REPO_BRANCH" >/dev/null 2>&1 &&
+     git -C "$INSTALL_DIR" reset --hard "origin/$REPO_BRANCH" >/dev/null 2>&1) &
     spinner "$!" "Updating Sanity from GitHub"
 else
     if [[ -e "$INSTALL_DIR" ]]; then
         mv "$INSTALL_DIR" "${INSTALL_DIR}.backup.$(date +%Y%m%d%H%M%S)"
     fi
-    (git clone --depth 1 "$REPO_URL" "$INSTALL_DIR" >/dev/null 2>&1) &
+    (git clone --depth 1 --single-branch --branch "$REPO_BRANCH" "$REPO_URL" "$INSTALL_DIR" >/dev/null 2>&1) &
     spinner "$!" "Cloning Sanity repository"
 fi
 
@@ -185,7 +218,7 @@ spinner "$!" "Preparing isolated Python environment"
 
 ("$INSTALL_DIR/venv/bin/pip" install --quiet \
     discord.py python-dotenv PyNaCl argon2-cffi cryptography \
-    paramiko Flask flask-cors psutil aiohttp requests >/dev/null 2>&1) &
+    paramiko Flask flask-cors psutil aiohttp requests matplotlib >/dev/null 2>&1) &
 spinner "$!" "Installing Sanity Python packages"
 
 echo -e "${GREEN}  ✔ Python environment ready${NC}"
