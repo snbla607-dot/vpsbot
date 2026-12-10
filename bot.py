@@ -14273,6 +14273,165 @@ async def advanced_host_security(ctx: commands.Context) -> None:
 
 
 
+
+# LXD inventory: six general listings plus one tracked-container snapshot view.
+@bot.command(name="lxd-images")
+@is_admin()
+@command_timeout(45)
+async def advanced_lxd_images(ctx: commands.Context) -> None:
+    """List cached LXD images."""
+    await _advanced_lxd_report(ctx, "LXD Images", [("Images", "image list")])
+
+
+@bot.command(name="lxd-profiles")
+@is_admin()
+@command_timeout(45)
+async def advanced_lxd_profiles(ctx: commands.Context) -> None:
+    """List LXD profiles."""
+    await _advanced_lxd_report(ctx, "LXD Profiles", [("Profiles", "profile list")])
+
+
+@bot.command(name="lxd-storage")
+@is_admin()
+@command_timeout(45)
+async def advanced_lxd_storage(ctx: commands.Context) -> None:
+    """List LXD storage pools."""
+    await _advanced_lxd_report(ctx, "LXD Storage", [("Storage pools", "storage list")])
+
+
+@bot.command(name="lxd-networks")
+@is_admin()
+@command_timeout(45)
+async def advanced_lxd_networks(ctx: commands.Context) -> None:
+    """List LXD networks."""
+    await _advanced_lxd_report(ctx, "LXD Networks", [("Networks", "network list")])
+
+
+@bot.command(name="lxd-operations")
+@is_admin()
+@command_timeout(45)
+async def advanced_lxd_operations(ctx: commands.Context) -> None:
+    """List currently tracked LXD operations."""
+    await _advanced_lxd_report(ctx, "LXD Operations", [("Operations", "operation list")])
+
+
+@bot.command(name="lxd-projects")
+@is_admin()
+@command_timeout(45)
+async def advanced_lxd_projects(ctx: commands.Context) -> None:
+    """List LXD projects."""
+    await _advanced_lxd_report(ctx, "LXD Projects", [("Projects", "project list")])
+
+
+@bot.command(name="lxd-snapshots")
+@is_admin()
+@command_timeout(45)
+async def advanced_lxd_snapshots(ctx: commands.Context, container_name: str) -> None:
+    """List snapshots for a container registered in the VPS database."""
+    valid, reason = validate_container_name(container_name)
+    if not valid:
+        await ctx.send(embed=error_embed("Invalid Container", reason))
+        return
+    vps = await run_blocking(get_vps_by_container, container_name)
+    if not vps:
+        await ctx.send(embed=error_embed("Not Found", "Only containers registered in the VPS database can be inspected."))
+        return
+    message = await thinking(ctx.channel, "Listing snapshots", f"Reading snapshots for {container_name}…")
+    try:
+        output = await run_lxc_command(
+            container_name, f"snapshot list {shlex.quote(container_name)}",
+            timeout=35, node_id=vps.get("node_id"),
+        )
+        embed = create_embed(f"LXD Snapshots · {container_name}", "Snapshot inventory (read-only).", COLORS["node"])
+        add_field(embed, "Snapshots", safe_code_block(scrub_secrets(output or "No snapshots found."), max_chars=3000), False)
+        embed.set_footer(text=brand_footer(), icon_url=BOT_ICON_URL or None)
+        await _safe_edit(message, embed=embed)
+    except Exception as exc:
+        await _safe_edit(message, embed=error_embed("Snapshot Listing Failed", user_error_text(exc, 650)))
+
+
+# Owner-scoped VPS diagnostics: seven features. All guest scripts are fixed/read-only.
+@bot.command(name="vps-health")
+@command_timeout(60)
+async def advanced_vps_health(ctx: commands.Context, vps_number: int) -> None:
+    """Run a read-only health overview on one of your VPS instances."""
+    await _advanced_owned_vps_report(
+        ctx, vps_number, "VPS Health",
+        "printf '\\n== UPTIME ==\\n'; uptime 2>&1; printf '\\n== MEMORY ==\\n'; "
+        "(free -h 2>/dev/null || head -n 12 /proc/meminfo); printf '\\n== FILESYSTEMS ==\\n'; "
+        "(df -hT 2>/dev/null || df -h)",
+    )
+
+
+@bot.command(name="vps-disk")
+@command_timeout(60)
+async def advanced_vps_disk(ctx: commands.Context, vps_number: int) -> None:
+    """Show disk and inode usage for one of your VPS instances."""
+    await _advanced_owned_vps_report(
+        ctx, vps_number, "VPS Disk",
+        "(df -hT 2>/dev/null || df -h); printf '\\n== INODES ==\\n'; df -i 2>/dev/null || true",
+    )
+
+
+@bot.command(name="vps-memory")
+@command_timeout(60)
+async def advanced_vps_memory(ctx: commands.Context, vps_number: int) -> None:
+    """Show RAM and swap usage for one of your VPS instances."""
+    await _advanced_owned_vps_report(
+        ctx, vps_number, "VPS Memory",
+        "(free -h 2>/dev/null || head -n 16 /proc/meminfo); printf '\\n== SWAP ==\\n'; swapon --show 2>/dev/null || true",
+    )
+
+
+@bot.command(name="vps-cpu")
+@command_timeout(60)
+async def advanced_vps_cpu(ctx: commands.Context, vps_number: int) -> None:
+    """Show CPU count and load for one of your VPS instances."""
+    await _advanced_owned_vps_report(
+        ctx, vps_number, "VPS CPU",
+        "printf '== LOAD ==\\n'; uptime 2>&1; printf '\\n== CPU COUNT ==\\n'; "
+        "(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null || grep -c '^processor' /proc/cpuinfo)",
+    )
+
+
+@bot.command(name="vps-services")
+@command_timeout(60)
+async def advanced_vps_services(ctx: commands.Context, vps_number: int) -> None:
+    """List failed services inside one of your VPS instances."""
+    await _advanced_owned_vps_report(
+        ctx, vps_number, "VPS Failed Services",
+        "if command -v systemctl >/dev/null 2>&1; then systemctl --failed --no-pager --plain 2>&1 | head -n 25; "
+        "elif command -v rc-status >/dev/null 2>&1; then rc-status --crashed 2>&1; "
+        "else echo 'No supported service manager detected.'; fi",
+    )
+
+
+@bot.command(name="vps-updates")
+@command_timeout(60)
+async def advanced_vps_updates(ctx: commands.Context, vps_number: int) -> None:
+    """Preview available package updates without installing anything."""
+    await _advanced_owned_vps_report(
+        ctx, vps_number, "VPS Update Preview",
+        "if command -v apt-get >/dev/null 2>&1; then apt-get -s upgrade 2>&1 | tail -n 22; "
+        "elif command -v apk >/dev/null 2>&1; then apk version -l '<' 2>&1 | head -n 25; "
+        "else echo 'Read-only update preview is not supported by this guest package manager.'; fi",
+    )
+
+
+@bot.command(name="vps-firewall")
+@command_timeout(60)
+async def advanced_vps_firewall(ctx: commands.Context, vps_number: int) -> None:
+    """Show firewall status inside one of your VPS instances."""
+    await _advanced_owned_vps_report(
+        ctx, vps_number, "VPS Firewall",
+        "if command -v ufw >/dev/null 2>&1; then ufw status verbose 2>&1; "
+        "elif command -v nft >/dev/null 2>&1; then nft list ruleset 2>&1; "
+        "elif command -v iptables >/dev/null 2>&1; then iptables -S 2>&1; "
+        "else echo 'No supported firewall utility detected.'; fi",
+    )
+
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 # 13. ENTRY POINT
 # ═══════════════════════════════════════════════════════════════════════════
