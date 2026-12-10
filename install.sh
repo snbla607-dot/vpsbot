@@ -8,6 +8,7 @@ APP_NAME="Sanity"
 REPO_URL="https://github.com/snbla607-dot/vpsbot.git"
 INSTALL_DIR="/opt/sanity"
 SERVICE_NAME="sanity"
+REPO_BRANCH="${REPO_BRANCH:-customized/billi-v-advanced}"
 
 # ─────────────── COLORS ───────────────
 RED='\033[0;31m'
@@ -134,6 +135,15 @@ prompt_secret() {
 valid_discord_id() {
     [[ "$1" =~ ^[0-9]{15,25}$ ]]
 }
+prompt_optional_secret() {
+    local var_name="$1" prompt_text="$2" value=""
+    echo -e "${YELLOW}  ➤ ${BOLD}${var_name}${NC}"
+    echo -e "${DIM}    ${prompt_text}${NC}"
+    read -r -s -p "    ${var_name} (leave blank to skip): " value
+    echo
+    printf -v "$var_name" "%s" "$value"
+    echo
+}
 
 # ─────────────── STEP 1: DEPENDENCIES ───────────────
 section "1/7" "Installing System Dependencies"
@@ -149,20 +159,60 @@ spinner "$!" "Installing Git, Python and system packages"
 
 echo -e "${GREEN}  ✔ System dependencies installed${NC}"
 watermark
+echo -e "${CYAN}  ℹ Checking LXD host runtime...${NC}"
+export PATH="/snap/bin:$PATH"
+LXD_FRESH_INSTALL=0
+if command -v lxc >/dev/null 2>&1 && timeout 12 lxc info >/dev/null 2>&1; then
+    echo -e "${GREEN}  ✔ Existing LXD daemon detected; keeping its configuration${NC}"
+else
+    if ! command -v snap >/dev/null 2>&1; then
+        (apt-get install -y snapd >/dev/null 2>&1) &
+        spinner "$!" "Installing snapd for LXD"
+    fi
+    if ! command -v lxd >/dev/null 2>&1; then
+        (snap install lxd --channel=latest/stable >/dev/null 2>&1) &
+        spinner "$!" "Installing LXD from the stable channel"
+        LXD_FRESH_INSTALL=1
+        export PATH="/snap/bin:$PATH"
+    fi
+    if command -v snap >/dev/null 2>&1; then snap start lxd >/dev/null 2>&1 || true; fi
+    if command -v lxd >/dev/null 2>&1; then
+        (lxd waitready --timeout=60 >/dev/null 2>&1) &
+        spinner "$!" "Waiting for LXD daemon"
+        if ! timeout 12 lxc info >/dev/null 2>&1; then
+            if [[ "$LXD_FRESH_INSTALL" -eq 1 ]]; then
+                (lxd init --auto >/dev/null 2>&1) &
+                spinner "$!" "Initializing fresh LXD host with safe defaults"
+            else
+                echo -e "${YELLOW}  ⚠ Existing LXD installation is not responding; leaving its configuration unchanged.${NC}"
+            fi
+        fi
+    fi
+fi
+if command -v lxc >/dev/null 2>&1 && timeout 12 lxc info >/dev/null 2>&1; then
+    echo -e "${GREEN}  ✔ LXD is responding${NC}"
+    echo -e "${CYAN}  ℹ Storage pools:${NC}"
+    lxc storage list 2>/dev/null || true
+    echo -e "${CYAN}  ℹ Networks:${NC}"
+    lxc network list 2>/dev/null || true
+else
+    echo -e "${YELLOW}  ⚠ LXD is not responding yet. Check: snap services lxd; lxc info${NC}"
+fi
+watermark
 
 # ─────────────── STEP 2: REPOSITORY ───────────────
 section "2/7" "Downloading Sanity Repository"
 
 if [[ -d "$INSTALL_DIR/.git" ]]; then
     echo -e "${YELLOW}  ⚠ Existing Sanity installation found. Updating files...${NC}"
-    (git -C "$INSTALL_DIR" fetch --depth 1 origin main >/dev/null 2>&1 &&
-     git -C "$INSTALL_DIR" reset --hard origin/main >/dev/null 2>&1) &
+    (git -C "$INSTALL_DIR" fetch --depth 1 origin "$REPO_BRANCH" >/dev/null 2>&1 &&
+     git -C "$INSTALL_DIR" reset --hard "origin/$REPO_BRANCH" >/dev/null 2>&1) &
     spinner "$!" "Updating Sanity from GitHub"
 else
     if [[ -e "$INSTALL_DIR" ]]; then
         mv "$INSTALL_DIR" "${INSTALL_DIR}.backup.$(date +%Y%m%d%H%M%S)"
     fi
-    (git clone --depth 1 "$REPO_URL" "$INSTALL_DIR" >/dev/null 2>&1) &
+    (git clone --depth 1 --single-branch --branch "$REPO_BRANCH" "$REPO_URL" "$INSTALL_DIR" >/dev/null 2>&1) &
     spinner "$!" "Cloning Sanity repository"
 fi
 
@@ -185,7 +235,7 @@ spinner "$!" "Preparing isolated Python environment"
 
 ("$INSTALL_DIR/venv/bin/pip" install --quiet \
     discord.py python-dotenv PyNaCl argon2-cffi cryptography \
-    paramiko Flask flask-cors psutil aiohttp requests >/dev/null 2>&1) &
+    paramiko Flask flask-cors psutil aiohttp requests matplotlib >/dev/null 2>&1) &
 spinner "$!" "Installing Sanity Python packages"
 
 echo -e "${GREEN}  ✔ Python environment ready${NC}"
@@ -230,7 +280,7 @@ prompt_value "DEFAULT_STORAGE_POOL" "Existing LXD storage pool name" "default"
 echo -e "${MAGENTA}${BOLD}  ╭─── BOT INFORMATION ───╮${NC}"
 watermark
 prompt_value "BOT_VERSION" "Version label" "Sanity"
-prompt_value "BOT_DEVELOPER" "Developer/team label" "Sanity"
+prompt_value "BOT_DEVELOPER" "Developer/team label" "Customized by @billi.v"
 prompt_value "BOT_THUMBNAIL_URL" "Embed thumbnail URL (optional)" ""
 prompt_value "BOT_ICON_URL" "Embed icon URL (optional)" ""
 
@@ -291,6 +341,10 @@ prompt_value "WEBSSH_ALLOW_PRIVATE_HOSTS" "Allow private hosts (true/false)" "tr
 prompt_value "WEBSSH_DEFAULT_PIN" "Enable random PIN by default (true/false)" "false"
 prompt_value "WEBSSH_PIN_ATTEMPTS" "Maximum PIN attempts" "5"
 prompt_value "WEBSSH_CONNECT_TIMEOUT" "Connection timeout in seconds" "15"
+prompt_value "WEBSSH_PUBLIC_URL" "Public WebSSH landing URL (optional HTTPS URL)" ""
+prompt_optional_secret "AI_API_KEY" "Optional OpenAI-compatible API key for !ai-fix"
+prompt_value "AI_API_URL" "AI Chat Completions endpoint" "https://api.openai.com/v1/chat/completions"
+prompt_value "AI_MODEL" "AI model name" "gpt-4o-mini"
 
 # Timeouts and stats
 echo -e "${MAGENTA}${BOLD}  ╭─── SYSTEM SETTINGS ───╮${NC}"
@@ -315,6 +369,7 @@ export PUBLIC_VPS_RENEWAL_WINDOW_DAYS PUBLIC_VPS_COOLDOWN_HOURS RATE_LIMIT_COOLD
 export RATE_LIMIT_MAX_VIOLATIONS RATE_LIMIT_ABUSE_TIMEOUT HOST_MOTD WEBSSH_HOST WEBSSH_PORT
 export WEBSSH_SERVER_IP WEBSSH_URL_FORMAT WEBSSH_SESSION_TTL WEBSSH_MAX_SESSIONS WEBSSH_SESSION_MAX_PER_IP
 export WEBSSH_ALLOW_PRIVATE_HOSTS WEBSSH_DEFAULT_PIN WEBSSH_PIN_ATTEMPTS WEBSSH_CONNECT_TIMEOUT
+export WEBSSH_PUBLIC_URL AI_API_KEY AI_API_URL AI_MODEL
 export LXC_TIMEOUT_DEFAULT COMMAND_TIMEOUT_SECONDS MANAGE_PANEL_TIMEOUT CONSOLE_PANEL_TIMEOUT
 export STATS_REFRESH_SECONDS MAX_LIVE_REFRESHES OWNER_IDS
 
@@ -333,6 +388,7 @@ PUBLIC_VPS_RENEWAL_WINDOW_DAYS PUBLIC_VPS_COOLDOWN_HOURS RATE_LIMIT_COOLDOWN RAT
 RATE_LIMIT_MAX_VIOLATIONS RATE_LIMIT_ABUSE_TIMEOUT HOST_MOTD WEBSSH_HOST WEBSSH_PORT
 WEBSSH_SERVER_IP WEBSSH_URL_FORMAT WEBSSH_SESSION_TTL WEBSSH_MAX_SESSIONS WEBSSH_SESSION_MAX_PER_IP
 WEBSSH_ALLOW_PRIVATE_HOSTS WEBSSH_DEFAULT_PIN WEBSSH_PIN_ATTEMPTS WEBSSH_CONNECT_TIMEOUT
+WEBSSH_PUBLIC_URL AI_API_KEY AI_API_URL AI_MODEL
 LXC_TIMEOUT_DEFAULT COMMAND_TIMEOUT_SECONDS MANAGE_PANEL_TIMEOUT CONSOLE_PANEL_TIMEOUT
 STATS_REFRESH_SECONDS MAX_LIVE_REFRESHES OWNER_IDS
 """.split()
@@ -362,7 +418,7 @@ for key in keys:
 path.write_text("\n".join(out) + "\n")
 path.chmod(0o600)
 PY
-unset DISCORD_TOKEN
+unset DISCORD_TOKEN AI_API_KEY
 
 echo
 echo -e "${GREEN}${BOLD}  ✔ Sanity .env configuration saved${NC}"

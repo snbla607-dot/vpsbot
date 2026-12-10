@@ -184,10 +184,13 @@ HOST_MOTD: str = str(_env("HOST_MOTD", ""))
 # whole fleet, so it needs an explicit acknowledgement.
 HOST_MOTD_ALLOW_REMOTE: bool = _env_bool("HOST_MOTD_ALLOW_REMOTE", False)
 BOT_VERSION: str = str(_env("BOT_VERSION", "10.0-ULTRA-ANIMATED"))
-BOT_DEVELOPER: str = str(_env("BOT_DEVELOPER", "Hopingboyz"))
+BOT_DEVELOPER: str = str(_env("BOT_DEVELOPER", "Customized by @billi.v"))
 BOT_THUMBNAIL_URL: str = str(_env("BOT_THUMBNAIL_URL", ""))
 BOT_ICON_URL: str = str(_env("BOT_ICON_URL", ""))
 SUPPORT_INVITE_URL: str = str(_env("SUPPORT_INVITE_URL", ""))
+AI_API_KEY: str = str(_env("AI_API_KEY", ""))
+AI_API_URL: str = str(_env("AI_API_URL", "https://api.openai.com/v1/chat/completions"))
+AI_MODEL: str = str(_env("AI_MODEL", "gpt-4o-mini"))
 
 # ── VPS expiration ───────────────────────────────────────────────────────────
 DEFAULT_VPS_EXPIRATION_DAYS: int = _env_int("DEFAULT_VPS_EXPIRATION_DAYS", 30)
@@ -496,7 +499,7 @@ for _root_handler in list(_root_logger.handlers):
 
 # Anything the bot loads from configuration is registered so that bare,
 # pattern-free secrets (tokens, Fernet keys) are masked wherever they appear.
-for _configured_secret in (DISCORD_TOKEN, _env("SECRET_KEY"), _env("BOT_THUMBNAIL_URL"),
+for _configured_secret in (DISCORD_TOKEN, AI_API_KEY, _env("SECRET_KEY"), _env("BOT_THUMBNAIL_URL"),
                            _env("BOT_ICON_URL"), _env("SUPPORT_INVITE_URL")):
     if _configured_secret and "://" not in str(_configured_secret):
         register_secret(_configured_secret)
@@ -3976,7 +3979,7 @@ def brand_footer(extra: Optional[str] = None) -> str:
     parts = [f"{BOT_NAME} v{BOT_VERSION}"]
     if extra:
         parts.append(extra)
-    parts.append(f"by {BOT_DEVELOPER}")
+    parts.append("Customized by @billi.v")
     return " • ".join(parts)
 
 
@@ -11502,6 +11505,33 @@ async def exec_command(ctx: commands.Context, container_name: str, *, command: s
         await _safe_edit(message, embed=embed)
 
 
+@bot.command(name="lxd-status", aliases=["lxd-health", "lxd-check"])
+@is_admin()
+@with_typing
+@command_timeout(90)
+async def lxd_status(ctx: commands.Context) -> None:
+    """Show local LXD daemon, version, storage pools, networks and container inventory."""
+    message = await thinking(ctx.channel, "Checking LXD", "Reading the local LXD daemon and host resources…")
+    try:
+        version = await run_lxc_command("", "version", timeout=20)
+        pools = await run_lxc_command("", "storage list", timeout=30)
+        networks = await run_lxc_command("", "network list", timeout=30)
+        containers = await run_lxc_command("", "list --format csv -c n,s", timeout=30)
+    except Exception as exc:
+        await _safe_edit(message, embed=error_embed("LXD Unavailable",
+            "The local LXD daemon did not respond. Check `snap services lxd` and `lxc info`.\n\n" + user_error_text(exc, 500)))
+        return
+    names = [line.strip() for line in containers.splitlines() if line.strip()]
+    running = sum(1 for line in names if line.rsplit(",", 1)[-1].strip().upper() == "RUNNING")
+    embed = create_embed("LXD Host Health", "Local daemon responded successfully.", COLORS["success"])
+    add_field(embed, "Daemon", safe_code_block(version.strip() or "Version output unavailable", max_chars=700), False)
+    add_field(embed, "Containers", f"Total `{len(names)}` • Running `{running}` • Stopped `{len(names) - running}`", True)
+    add_field(embed, "Storage Pools", safe_code_block(pools.strip() or "No storage pools returned", max_chars=850), False)
+    add_field(embed, "Networks", safe_code_block(networks.strip() or "No networks returned", max_chars=850), False)
+    embed.set_footer(text=brand_footer(), icon_url=BOT_ICON_URL or None)
+    await _safe_edit(message, embed=embed)
+
+
 @bot.command(name="lxc-list", aliases=["containers"])
 @is_admin()
 @with_typing
@@ -13554,6 +13584,13 @@ HELP_CATEGORIES: Dict[str, Dict[str, Any]] = {
             (f"{PREFIX}graph <container>", "ASCII CPU/RAM history chart for your server"),
             (f"{PREFIX}vpsinfo <name>", "Admin: full server dossier"),
             (f"{PREFIX}vps-uptime <name>", "How long a container has been running"),
+            (f"{PREFIX}vps-health <number>", "Read-only health report for your VPS"),
+            (f"{PREFIX}vps-disk <number>", "Filesystem and inode usage"),
+            (f"{PREFIX}vps-memory <number>", "RAM and swap usage"),
+            (f"{PREFIX}vps-cpu <number>", "CPU count and load"),
+            (f"{PREFIX}vps-services <number>", "Failed system services"),
+            (f"{PREFIX}vps-updates <number>", "Preview available updates without installing"),
+            (f"{PREFIX}vps-firewall <number>", "Inspect guest firewall rules"),
         ],
     },
     "admin": {
@@ -13581,6 +13618,19 @@ HELP_CATEGORIES: Dict[str, Dict[str, Any]] = {
             (f"{PREFIX}apply-permissions <name>", "Fix Docker / FUSE / nesting"),
             (f"{PREFIX}repair-ports <name>", "Rebuild port forwards"),
             (f"{PREFIX}migrate-vps <name> <node>", "Move a container to another node"),
+            (f"{PREFIX}host-disk", "Host filesystem usage"),
+            (f"{PREFIX}host-memory", "Host RAM and swap usage"),
+            (f"{PREFIX}host-cpu", "Host CPU and load details"),
+            (f"{PREFIX}host-network", "Host interfaces and routes"),
+            (f"{PREFIX}host-firewall", "Read-only host firewall inspection"),
+            (f"{PREFIX}host-security", "Security service and kernel setting overview"),
+            (f"{PREFIX}lxd-images", "List cached LXD images"),
+            (f"{PREFIX}lxd-profiles", "List LXD profiles"),
+            (f"{PREFIX}lxd-storage", "List LXD storage pools"),
+            (f"{PREFIX}lxd-networks", "List LXD networks"),
+            (f"{PREFIX}lxd-operations", "List active LXD operations"),
+            (f"{PREFIX}lxd-projects", "List LXD projects"),
+            (f"{PREFIX}lxd-snapshots <container>", "List snapshots for a managed container"),
         ],
     },
     "ops": {
@@ -13862,6 +13912,545 @@ async def quick_help(ctx: commands.Context) -> None:
                   f"`{PREFIX}audit-log`", True)
     add_field(embed, "🔎 Finding things", f"`{PREFIX}help <keyword>` searches every command.", False)
     await ctx.send(embed=embed)
+
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# BILLI_V_ADVANCED_FEATURES — WebSSH links, SSHX, AI diagnostics, PNG status
+# ═══════════════════════════════════════════════════════════════════════════
+
+def _advanced_webssh_url() -> str:
+    """Return the configured public WebSSH URL without exposing session tokens."""
+    configured = str(get_setting("webssh_public_url") or _env("WEBSSH_PUBLIC_URL", "") or "").strip()
+    if configured:
+        parsed = urlparse(configured)
+        if parsed.scheme in ("http", "https") and parsed.netloc:
+            return configured.rstrip("/")
+    try:
+        return WEBSSH_URL_FORMAT.format(SERVER_IP=WEBSSH_SERVER_IP, PORT=WEBSSH_PORT).rstrip("/")
+    except Exception:
+        return f"http://{WEBSSH_SERVER_IP}:{WEBSSH_PORT}"
+
+
+@bot.command(name="webssh-link", aliases=["webssh"])
+async def advanced_webssh_link(ctx: commands.Context, action: str = "show", *, value: str = "") -> None:
+    """Show or configure the public WebSSH landing URL. Admins may set the URL."""
+    action = (action or "show").lower()
+    if action in ("set", "update"):
+        if not is_admin_id(ctx.author.id):
+            await ctx.send(embed=error_embed("Admin Only", "Only an admin can change the public WebSSH URL."))
+            return
+        candidate = (value or "").strip()
+        parsed = urlparse(candidate)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc or parsed.username or parsed.password:
+            await ctx.send(embed=error_embed("Invalid URL", "Use a full public http(s) URL, without credentials."))
+            return
+        set_setting("webssh_public_url", candidate.rstrip("/"))
+        audit("webssh_url_update", ctx.author.id, detail=parsed.netloc)
+        await ctx.send(embed=success_embed("WebSSH URL Updated", f"Public terminal: {candidate.rstrip('/')}"))
+        return
+    if action not in ("show", "view"):
+        await ctx.send(embed=error_embed("Usage", f"{PREFIX}webssh-link or {PREFIX}webssh-link set https://ssh.example.com"))
+        return
+    if not WEBSSH_ENABLED:
+        await ctx.send(embed=warning_embed("WebSSH Disabled", "Install Flask and Paramiko and enable WEBSSH_ENABLED."))
+        return
+    url = _advanced_webssh_url()
+    embed = create_embed("WebSSH Access", "Open the configured WebSSH landing page.", COLORS["network"])
+    add_field(embed, "Public URL", f"[Open WebSSH]({url})\n{url}", False)
+    add_field(embed, "Security", "VPS session tokens and PINs are still issued by the bot. Do not share a private session link.", False)
+    embed.set_footer(text="Customized by @billi.v")
+    await ctx.send(embed=embed)
+
+
+@bot.command(name="sshx", aliases=["sshx-start"])
+@command_timeout(90)
+async def advanced_sshx(ctx: commands.Context, vps_number: int = 1) -> None:
+    """Start SSHX inside one of the caller's own running VPS containers."""
+    if vps_number < 1 or vps_number > 1000:
+        await ctx.send(embed=error_embed("Invalid VPS", "Choose a valid VPS number."))
+        return
+    owned = await run_blocking(get_user_vps, ctx.author.id)
+    if vps_number > len(owned):
+        await ctx.send(embed=error_embed("VPS Not Found", f"You have {len(owned)} VPS instance(s)."))
+        return
+    vps = owned[vps_number - 1]
+    container = str(vps.get("container_name") or "")
+    if not container or vps.get("suspended"):
+        await ctx.send(embed=error_embed("Unavailable", "This VPS is missing or suspended."))
+        return
+    state = await container_state(container, vps.get("node_id"))
+    if state != "running":
+        await ctx.send(embed=warning_embed("VPS Offline", f"{container} is {state}. Start it first."))
+        return
+    message = await ctx.send(embed=info_embed("Starting SSHX", f"Checking SSHX inside {container}…"))
+    try:
+        output = await container_shell(
+            container,
+            "if command -v sshx >/dev/null 2>&1; then "
+            "nohup sshx >/tmp/sanity-sshx.log 2>&1 </dev/null & "
+            "sleep 3; sed -n '1,25p' /tmp/sanity-sshx.log 2>/dev/null; "
+            "else echo SSHX_NOT_INSTALLED; fi",
+            timeout=25,
+            node_id=vps.get("node_id"),
+        )
+        output = scrub_secrets(output or "")
+        if "SSHX_NOT_INSTALLED" in output:
+            await _safe_edit(message, embed=warning_embed(
+                "SSHX Not Installed",
+                f"SSHX CLI is not installed inside {container}. Install it from the official SSHX project, then run {PREFIX}sshx {vps_number} again."
+            ))
+            return
+        links = re.findall(r"https?://[^\s<>()]+", output)
+        if links:
+            link = links[0].rstrip(".,;")
+            audit("sshx_start", ctx.author.id, target=container)
+            embed = success_embed("SSHX Session Started", f"[Open SSHX terminal]({link})")
+            add_field(embed, "Target", f"{container} • your VPS #{vps_number}", False)
+            add_field(embed, "Important", "This is a bearer link: anyone who gets it may access the terminal. Keep it private and stop the SSHX process when finished.", False)
+            embed.set_footer(text="Customized by @billi.v")
+            await _safe_edit(message, embed=embed)
+        else:
+            await _safe_edit(message, embed=warning_embed(
+                "SSHX Started / Link Not Detected",
+                "No session URL appeared in the startup output. Check SSHX inside the VPS with ps and inspect /tmp/sanity-sshx.log."
+            ))
+    except Exception as exc:
+        await _safe_edit(message, embed=error_embed("SSHX Failed", user_error_text(exc, 700)))
+
+
+@bot.command(name="ai-fix", aliases=["diagnose", "ai-error"])
+@command_timeout(45)
+async def advanced_ai_fix(ctx: commands.Context, *, error: str = "") -> None:
+    """Explain a pasted error using an optional OpenAI-compatible API; never runs fixes."""
+    if not AI_API_KEY:
+        await ctx.send(embed=warning_embed(
+            "AI Diagnostics Not Configured",
+            "Set AI_API_KEY in .env. Optional settings: AI_API_URL and AI_MODEL. Restart the bot afterwards."
+        ))
+        return
+    report = scrub_secrets((error or "").strip())[:3500]
+    if not report:
+        await ctx.send(embed=error_embed("Missing Error", f"Usage: {PREFIX}ai-fix <paste error>"))
+        return
+    message = await ctx.send(embed=info_embed("AI Diagnostics", "Reviewing the error safely…"))
+    try:
+        response = await asyncio.to_thread(
+            requests.post,
+            AI_API_URL,
+            headers={"Authorization": f"Bearer {AI_API_KEY}", "Content-Type": "application/json"},
+            json={
+                "model": AI_MODEL,
+                "temperature": 0.2,
+                "messages": [
+                    {"role": "system", "content": (
+                        "You are a cautious Linux, Python, Discord.py and LXD troubleshooting assistant. "
+                        "Analyze only the supplied error. Give: likely cause, safe read-only checks, and a "
+                        "careful fix plan. Never claim you executed anything. Do not recommend destructive "
+                        "commands, disabling security controls, exposing secrets, or running remote scripts "
+                        "as root. Keep the answer concise and flag uncertainty."
+                    )},
+                    {"role": "user", "content": report},
+                ],
+            },
+            timeout=25,
+        )
+        if response.status_code >= 400:
+            detail = scrub_secrets(response.text[:700])
+            raise RuntimeError(f"AI API returned HTTP {response.status_code}: {detail}")
+        payload = response.json()
+        answer = str(payload["choices"][0]["message"]["content"]).strip()
+        answer = scrub_secrets(answer)[:3800] or "The AI service returned an empty diagnosis."
+        embed = create_embed("AI Error Analysis", answer, COLORS["info"])
+        add_field(embed, "Safety", "This is a diagnosis, not an automatic repair. Review commands before running them.", False)
+        embed.set_footer(text="Customized by @billi.v")
+        await _safe_edit(message, embed=embed)
+    except Exception as exc:
+        await _safe_edit(message, embed=error_embed("AI Diagnosis Failed", user_error_text(exc, 900)))
+
+
+def _make_status_graph_png(snapshot: Dict[str, Any]) -> bytes:
+    """Render a historical CPU/RAM/disk PNG dashboard. Matplotlib is optional."""
+    import io
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    history = list(snapshot.get("history") or [])
+    fig, ax = plt.subplots(figsize=(10, 4.8), dpi=150)
+    if len(history) >= 2:
+        x = list(range(1, len(history) + 1))
+        series = (
+            ("CPU", "cpu_pct"),
+            ("RAM", "ram_pct"),
+            ("Disk", "disk_pct"),
+        )
+        for label, key in series:
+            values = [max(0.0, min(100.0, float(row.get(key) or 0))) for row in history]
+            ax.plot(x, values, marker="o", markersize=2.5, linewidth=1.8, label=label)
+        ax.set_xlabel("Recent host samples")
+        ax.legend(loc="upper left", frameon=False, ncol=3)
+    else:
+        labels = ["CPU", "RAM", "Disk"]
+        values = [
+            max(0.0, min(100.0, float(snapshot.get("cpu_pct") or 0))),
+            max(0.0, min(100.0, float(snapshot.get("ram_pct") or 0))),
+            max(0.0, min(100.0, float(snapshot.get("disk_pct") or 0))),
+        ]
+        bars = ax.bar(labels, values, width=0.52)
+        for bar, value in zip(bars, values):
+            ax.text(bar.get_x() + bar.get_width() / 2, min(98, value + 3), f"{value:.1f}%",
+                    ha="center", va="bottom", fontsize=10)
+    ax.set_ylim(0, 100)
+    ax.set_ylabel("Utilization (%)")
+    ax.set_title(f"{BOT_NAME} · Live Host Resource History")
+    ax.grid(axis="y", alpha=0.22)
+    ax.set_axisbelow(True)
+    fig.tight_layout()
+    output = io.BytesIO()
+    fig.savefig(output, format="png", facecolor="white", bbox_inches="tight")
+    plt.close(fig)
+    return output.getvalue()
+
+@bot.command(name="status-image", aliases=["live-image", "graph-image"])
+@command_timeout(45)
+async def advanced_status_image(ctx: commands.Context) -> None:
+    """Post a PNG chart of live host CPU, RAM and disk utilization."""
+    if not is_admin_id(ctx.author.id):
+        await ctx.send(embed=error_embed("Admin Only", "Live host resource charts are admin-only."))
+        return
+    message = await ctx.send(embed=info_embed("Collecting Live Metrics", "Sampling host CPU, RAM and disk…"))
+    try:
+        snapshot = await collect_platform_snapshot()
+        png = await asyncio.to_thread(_make_status_graph_png, snapshot)
+        import io
+        file = discord.File(io.BytesIO(png), filename="sanity-live-status.png")
+        embed = create_embed(
+            f"{BOT_NAME} · Live Status",
+            f"{snapshot.get('running', 0)} running / {snapshot.get('total', 0)} containers\n"
+            f"Host uptime: {fmt_duration(snapshot.get('uptime', 0))}",
+            COLORS["live"],
+        )
+        embed.set_image(url="attachment://sanity-live-status.png")
+        embed.set_footer(text="Customized by @billi.v • live sample")
+        try:
+            await message.delete()
+        except discord.HTTPException:
+            pass
+        await ctx.send(embed=embed, file=file)
+    except ImportError:
+        await _safe_edit(message, embed=warning_embed(
+            "Chart Dependency Missing", "Install the optional graph package with pip install matplotlib, then restart the bot."
+        ))
+    except Exception as exc:
+        await _safe_edit(message, embed=error_embed("Status Chart Failed", user_error_text(exc, 700)))
+
+
+
+
+# ── 12.1 Extended operations pack: safe diagnostics ──────────────────────────
+
+async def _advanced_host_output(argv: Sequence[str]) -> str:
+    """Run a fixed, read-only host diagnostic without a shell."""
+    result = await run_blocking(
+        subprocess.run, list(argv), capture_output=True, text=True,
+        timeout=15, check=False, env=_child_env(),
+    )
+    output = (result.stdout or result.stderr or "").strip()
+    return scrub_secrets(output or f"No output (exit code {result.returncode}).")[:3000]
+
+
+async def _advanced_host_report(ctx: commands.Context, title: str,
+                                sections: Sequence[Tuple[str, Sequence[str]]]) -> None:
+    """Admin-only host report; each command is a fixed read-only argv list."""
+    embed = create_embed(f"{BOT_NAME} · {title}", "Host diagnostics (read-only).", COLORS["network"])
+    for label, argv in sections:
+        try:
+            output = await _advanced_host_output(argv)
+        except FileNotFoundError:
+            output = "Required utility is not installed."
+        except Exception as exc:
+            output = f"Could not collect: {user_error_text(exc, 220)}"
+        add_field(embed, label, safe_code_block(output, max_chars=950), False)
+    embed.set_footer(text=brand_footer(), icon_url=BOT_ICON_URL or None)
+    await ctx.send(embed=embed)
+
+
+async def _advanced_lxd_report(ctx: commands.Context, title: str,
+                               sections: Sequence[Tuple[str, str]]) -> None:
+    """Admin-only LXD inventory report."""
+    embed = create_embed(f"{BOT_NAME} · {title}", "LXD host inventory (read-only).", COLORS["node"])
+    for label, command in sections:
+        try:
+            output = await run_lxc_command("", command, timeout=35)
+            output = scrub_secrets(output or "No entries returned.")
+        except Exception as exc:
+            output = f"Unavailable: {user_error_text(exc, 260)}"
+        add_field(embed, label, safe_code_block(output[:900], max_chars=900), False)
+    embed.set_footer(text=brand_footer(), icon_url=BOT_ICON_URL or None)
+    await ctx.send(embed=embed)
+
+
+async def _advanced_owned_vps_report(ctx: commands.Context, vps_number: int,
+                                    title: str, script: str) -> None:
+    """Run a fixed read-only diagnostic inside the caller's own VPS."""
+    if vps_number < 1 or vps_number > 1000:
+        await ctx.send(embed=error_embed("Invalid VPS", "Choose a VPS number from your own VPS list."))
+        return
+    owned = await run_blocking(get_user_vps, ctx.author.id)
+    if vps_number > len(owned):
+        await ctx.send(embed=error_embed("VPS Not Found", f"You own {len(owned)} VPS instance(s)."))
+        return
+    vps = owned[vps_number - 1]
+    container = str(vps.get("container_name") or "")
+    if not container or vps.get("suspended"):
+        await ctx.send(embed=warning_embed("VPS Unavailable", "This VPS is missing or suspended."))
+        return
+    state = await container_state(container, vps.get("node_id"))
+    if state != "running":
+        await ctx.send(embed=warning_embed("VPS Offline", f"{container} is {state}. Start it before running diagnostics."))
+        return
+    message = await thinking(ctx.channel, title, f"Collecting read-only diagnostics for {container}…")
+    try:
+        output = await container_shell(container, script, timeout=40, node_id=vps.get("node_id"))
+        output = scrub_secrets(output or "The diagnostic returned no output.")[:3500]
+        embed = create_embed(f"{title} · {container}", "Read-only VPS diagnostics.", COLORS["success"])
+        add_field(embed, "VPS", f"Your VPS #{vps_number} • {container}", False)
+        add_field(embed, "Results", safe_code_block(output, max_chars=3300), False)
+        embed.set_footer(text=brand_footer(), icon_url=BOT_ICON_URL or None)
+        audit("owner_vps_diagnostic", ctx.author.id, target=container, detail=title[:80])
+        await _safe_edit(message, embed=embed)
+    except Exception as exc:
+        await _safe_edit(message, embed=error_embed(f"{title} Failed", user_error_text(exc, 650)))
+
+
+# Host diagnostics: six admin-only features.
+@bot.command(name="host-disk")
+@is_admin()
+@command_timeout(30)
+async def advanced_host_disk(ctx: commands.Context) -> None:
+    """Show host filesystem usage and mount points."""
+    await _advanced_host_report(ctx, "Host Disk Usage", [("Filesystems", ["df", "-hT"])])
+
+
+@bot.command(name="host-memory")
+@is_admin()
+@command_timeout(30)
+async def advanced_host_memory(ctx: commands.Context) -> None:
+    """Show host RAM and swap usage."""
+    await _advanced_host_report(ctx, "Host Memory", [("Memory", ["free", "-h"]), ("Memory details", ["cat", "/proc/meminfo"])])
+
+
+@bot.command(name="host-cpu")
+@is_admin()
+@command_timeout(30)
+async def advanced_host_cpu(ctx: commands.Context) -> None:
+    """Show host load, logical CPU count and processor details."""
+    await _advanced_host_report(ctx, "Host CPU", [
+        ("Load and uptime", ["uptime"]), ("Logical CPUs", ["nproc"]), ("CPU information", ["lscpu"]),
+    ])
+
+
+@bot.command(name="host-network")
+@is_admin()
+@command_timeout(30)
+async def advanced_host_network(ctx: commands.Context) -> None:
+    """Show host network interfaces and routes."""
+    await _advanced_host_report(ctx, "Host Network", [
+        ("Interfaces", ["ip", "-brief", "address"]), ("Routes", ["ip", "route"]),
+    ])
+
+
+@bot.command(name="host-firewall")
+@is_admin()
+@command_timeout(30)
+async def advanced_host_firewall(ctx: commands.Context) -> None:
+    """Show active host firewall rules without changing them."""
+    if shutil.which("ufw"):
+        argv = ["ufw", "status", "verbose"]
+    elif shutil.which("nft"):
+        argv = ["nft", "list", "ruleset"]
+    elif shutil.which("iptables"):
+        argv = ["iptables", "-S"]
+    else:
+        await ctx.send(embed=warning_embed("Firewall Tool Missing", "Install UFW, nftables or iptables to inspect host firewall rules."))
+        return
+    await _advanced_host_report(ctx, "Host Firewall", [("Firewall status", argv)])
+
+
+@bot.command(name="host-security")
+@is_admin()
+@command_timeout(30)
+async def advanced_host_security(ctx: commands.Context) -> None:
+    """Show basic security-service and kernel-network settings."""
+    sections: List[Tuple[str, Sequence[str]]] = []
+    if shutil.which("systemctl"):
+        sections.append(("Security services", ["systemctl", "is-active", "fail2ban", "unattended-upgrades", "ssh"]))
+    if shutil.which("sysctl"):
+        sections.append(("Network kernel settings", ["sysctl", "net.ipv4.ip_forward", "net.ipv4.conf.all.accept_redirects", "net.ipv4.conf.all.send_redirects"]))
+    if not sections:
+        sections.append(("Host information", ["uname", "-a"]))
+    await _advanced_host_report(ctx, "Host Security Overview", sections)
+
+
+
+
+# LXD inventory: six general listings plus one tracked-container snapshot view.
+@bot.command(name="lxd-images")
+@is_admin()
+@command_timeout(45)
+async def advanced_lxd_images(ctx: commands.Context) -> None:
+    """List cached LXD images."""
+    await _advanced_lxd_report(ctx, "LXD Images", [("Images", "image list")])
+
+
+@bot.command(name="lxd-profiles")
+@is_admin()
+@command_timeout(45)
+async def advanced_lxd_profiles(ctx: commands.Context) -> None:
+    """List LXD profiles."""
+    await _advanced_lxd_report(ctx, "LXD Profiles", [("Profiles", "profile list")])
+
+
+@bot.command(name="lxd-storage")
+@is_admin()
+@command_timeout(45)
+async def advanced_lxd_storage(ctx: commands.Context) -> None:
+    """List LXD storage pools."""
+    await _advanced_lxd_report(ctx, "LXD Storage", [("Storage pools", "storage list")])
+
+
+@bot.command(name="lxd-networks")
+@is_admin()
+@command_timeout(45)
+async def advanced_lxd_networks(ctx: commands.Context) -> None:
+    """List LXD networks."""
+    await _advanced_lxd_report(ctx, "LXD Networks", [("Networks", "network list")])
+
+
+@bot.command(name="lxd-operations")
+@is_admin()
+@command_timeout(45)
+async def advanced_lxd_operations(ctx: commands.Context) -> None:
+    """List currently tracked LXD operations."""
+    await _advanced_lxd_report(ctx, "LXD Operations", [("Operations", "operation list")])
+
+
+@bot.command(name="lxd-projects")
+@is_admin()
+@command_timeout(45)
+async def advanced_lxd_projects(ctx: commands.Context) -> None:
+    """List LXD projects."""
+    await _advanced_lxd_report(ctx, "LXD Projects", [("Projects", "project list")])
+
+
+@bot.command(name="lxd-snapshots")
+@is_admin()
+@command_timeout(45)
+async def advanced_lxd_snapshots(ctx: commands.Context, container_name: str) -> None:
+    """List snapshots for a container registered in the VPS database."""
+    valid, reason = validate_container_name(container_name)
+    if not valid:
+        await ctx.send(embed=error_embed("Invalid Container", reason))
+        return
+    vps = await run_blocking(get_vps_by_container, container_name)
+    if not vps:
+        await ctx.send(embed=error_embed("Not Found", "Only containers registered in the VPS database can be inspected."))
+        return
+    message = await thinking(ctx.channel, "Listing snapshots", f"Reading snapshots for {container_name}…")
+    try:
+        output = await run_lxc_command(
+            container_name, f"snapshot list {shlex.quote(container_name)}",
+            timeout=35, node_id=vps.get("node_id"),
+        )
+        embed = create_embed(f"LXD Snapshots · {container_name}", "Snapshot inventory (read-only).", COLORS["node"])
+        add_field(embed, "Snapshots", safe_code_block(scrub_secrets(output or "No snapshots found."), max_chars=3000), False)
+        embed.set_footer(text=brand_footer(), icon_url=BOT_ICON_URL or None)
+        await _safe_edit(message, embed=embed)
+    except Exception as exc:
+        await _safe_edit(message, embed=error_embed("Snapshot Listing Failed", user_error_text(exc, 650)))
+
+
+# Owner-scoped VPS diagnostics: seven features. All guest scripts are fixed/read-only.
+@bot.command(name="vps-health")
+@command_timeout(60)
+async def advanced_vps_health(ctx: commands.Context, vps_number: int) -> None:
+    """Run a read-only health overview on one of your VPS instances."""
+    await _advanced_owned_vps_report(
+        ctx, vps_number, "VPS Health",
+        "printf '\\n== UPTIME ==\\n'; uptime 2>&1; printf '\\n== MEMORY ==\\n'; "
+        "(free -h 2>/dev/null || head -n 12 /proc/meminfo); printf '\\n== FILESYSTEMS ==\\n'; "
+        "(df -hT 2>/dev/null || df -h)",
+    )
+
+
+@bot.command(name="vps-disk")
+@command_timeout(60)
+async def advanced_vps_disk(ctx: commands.Context, vps_number: int) -> None:
+    """Show disk and inode usage for one of your VPS instances."""
+    await _advanced_owned_vps_report(
+        ctx, vps_number, "VPS Disk",
+        "(df -hT 2>/dev/null || df -h); printf '\\n== INODES ==\\n'; df -i 2>/dev/null || true",
+    )
+
+
+@bot.command(name="vps-memory")
+@command_timeout(60)
+async def advanced_vps_memory(ctx: commands.Context, vps_number: int) -> None:
+    """Show RAM and swap usage for one of your VPS instances."""
+    await _advanced_owned_vps_report(
+        ctx, vps_number, "VPS Memory",
+        "(free -h 2>/dev/null || head -n 16 /proc/meminfo); printf '\\n== SWAP ==\\n'; swapon --show 2>/dev/null || true",
+    )
+
+
+@bot.command(name="vps-cpu")
+@command_timeout(60)
+async def advanced_vps_cpu(ctx: commands.Context, vps_number: int) -> None:
+    """Show CPU count and load for one of your VPS instances."""
+    await _advanced_owned_vps_report(
+        ctx, vps_number, "VPS CPU",
+        "printf '== LOAD ==\\n'; uptime 2>&1; printf '\\n== CPU COUNT ==\\n'; "
+        "(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null || grep -c '^processor' /proc/cpuinfo)",
+    )
+
+
+@bot.command(name="vps-services")
+@command_timeout(60)
+async def advanced_vps_services(ctx: commands.Context, vps_number: int) -> None:
+    """List failed services inside one of your VPS instances."""
+    await _advanced_owned_vps_report(
+        ctx, vps_number, "VPS Failed Services",
+        "if command -v systemctl >/dev/null 2>&1; then systemctl --failed --no-pager --plain 2>&1 | head -n 25; "
+        "elif command -v rc-status >/dev/null 2>&1; then rc-status --crashed 2>&1; "
+        "else echo 'No supported service manager detected.'; fi",
+    )
+
+
+@bot.command(name="vps-updates")
+@command_timeout(60)
+async def advanced_vps_updates(ctx: commands.Context, vps_number: int) -> None:
+    """Preview available package updates without installing anything."""
+    await _advanced_owned_vps_report(
+        ctx, vps_number, "VPS Update Preview",
+        "if command -v apt-get >/dev/null 2>&1; then apt-get -s upgrade 2>&1 | tail -n 22; "
+        "elif command -v apk >/dev/null 2>&1; then apk version -l '<' 2>&1 | head -n 25; "
+        "else echo 'Read-only update preview is not supported by this guest package manager.'; fi",
+    )
+
+
+@bot.command(name="vps-firewall")
+@command_timeout(60)
+async def advanced_vps_firewall(ctx: commands.Context, vps_number: int) -> None:
+    """Show firewall status inside one of your VPS instances."""
+    await _advanced_owned_vps_report(
+        ctx, vps_number, "VPS Firewall",
+        "if command -v ufw >/dev/null 2>&1; then ufw status verbose 2>&1; "
+        "elif command -v nft >/dev/null 2>&1; then nft list ruleset 2>&1; "
+        "elif command -v iptables >/dev/null 2>&1; then iptables -S 2>&1; "
+        "else echo 'No supported firewall utility detected.'; fi",
+    )
+
 
 
 # ═══════════════════════════════════════════════════════════════════════════
