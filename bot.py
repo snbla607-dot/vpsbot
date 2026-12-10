@@ -499,7 +499,7 @@ for _root_handler in list(_root_logger.handlers):
 
 # Anything the bot loads from configuration is registered so that bare,
 # pattern-free secrets (tokens, Fernet keys) are masked wherever they appear.
-for _configured_secret in (DISCORD_TOKEN, _env("SECRET_KEY"), _env("BOT_THUMBNAIL_URL"),
+for _configured_secret in (DISCORD_TOKEN, AI_API_KEY, _env("SECRET_KEY"), _env("BOT_THUMBNAIL_URL"),
                            _env("BOT_ICON_URL"), _env("SUPPORT_INVITE_URL")):
     if _configured_secret and "://" not in str(_configured_secret):
         register_secret(_configured_secret)
@@ -3979,7 +3979,7 @@ def brand_footer(extra: Optional[str] = None) -> str:
     parts = [f"{BOT_NAME} v{BOT_VERSION}"]
     if extra:
         parts.append(extra)
-    parts.append(f"by {BOT_DEVELOPER}")
+    parts.append("Customized by @billi.v")
     return " • ".join(parts)
 
 
