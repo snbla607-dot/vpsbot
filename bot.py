@@ -14127,6 +14127,152 @@ async def advanced_status_image(ctx: commands.Context) -> None:
 
 
 
+
+# ── 12.1 Extended operations pack: safe diagnostics ──────────────────────────
+
+async def _advanced_host_output(argv: Sequence[str]) -> str:
+    """Run a fixed, read-only host diagnostic without a shell."""
+    result = await run_blocking(
+        subprocess.run, list(argv), capture_output=True, text=True,
+        timeout=15, check=False, env=_child_env(),
+    )
+    output = (result.stdout or result.stderr or "").strip()
+    return scrub_secrets(output or f"No output (exit code {result.returncode}).")[:3000]
+
+
+async def _advanced_host_report(ctx: commands.Context, title: str,
+                                sections: Sequence[Tuple[str, Sequence[str]]]) -> None:
+    """Admin-only host report; each command is a fixed read-only argv list."""
+    embed = create_embed(f"{BOT_NAME} · {title}", "Host diagnostics (read-only).", COLORS["network"])
+    for label, argv in sections:
+        try:
+            output = await _advanced_host_output(argv)
+        except FileNotFoundError:
+            output = "Required utility is not installed."
+        except Exception as exc:
+            output = f"Could not collect: {user_error_text(exc, 220)}"
+        add_field(embed, label, safe_code_block(output, max_chars=950), False)
+    embed.set_footer(text=brand_footer(), icon_url=BOT_ICON_URL or None)
+    await ctx.send(embed=embed)
+
+
+async def _advanced_lxd_report(ctx: commands.Context, title: str,
+                               sections: Sequence[Tuple[str, str]]) -> None:
+    """Admin-only LXD inventory report."""
+    embed = create_embed(f"{BOT_NAME} · {title}", "LXD host inventory (read-only).", COLORS["node"])
+    for label, command in sections:
+        try:
+            output = await run_lxc_command("", command, timeout=35)
+            output = scrub_secrets(output or "No entries returned.")
+        except Exception as exc:
+            output = f"Unavailable: {user_error_text(exc, 260)}"
+        add_field(embed, label, safe_code_block(output[:900], max_chars=900), False)
+    embed.set_footer(text=brand_footer(), icon_url=BOT_ICON_URL or None)
+    await ctx.send(embed=embed)
+
+
+async def _advanced_owned_vps_report(ctx: commands.Context, vps_number: int,
+                                    title: str, script: str) -> None:
+    """Run a fixed read-only diagnostic inside the caller's own VPS."""
+    if vps_number < 1 or vps_number > 1000:
+        await ctx.send(embed=error_embed("Invalid VPS", "Choose a VPS number from your own VPS list."))
+        return
+    owned = await run_blocking(get_user_vps, ctx.author.id)
+    if vps_number > len(owned):
+        await ctx.send(embed=error_embed("VPS Not Found", f"You own {len(owned)} VPS instance(s)."))
+        return
+    vps = owned[vps_number - 1]
+    container = str(vps.get("container_name") or "")
+    if not container or vps.get("suspended"):
+        await ctx.send(embed=warning_embed("VPS Unavailable", "This VPS is missing or suspended."))
+        return
+    state = await container_state(container, vps.get("node_id"))
+    if state != "running":
+        await ctx.send(embed=warning_embed("VPS Offline", f"{container} is {state}. Start it before running diagnostics."))
+        return
+    message = await thinking(ctx.channel, title, f"Collecting read-only diagnostics for {container}…")
+    try:
+        output = await container_shell(container, script, timeout=40, node_id=vps.get("node_id"))
+        output = scrub_secrets(output or "The diagnostic returned no output.")[:3500]
+        embed = create_embed(f"{title} · {container}", "Read-only VPS diagnostics.", COLORS["success"])
+        add_field(embed, "VPS", f"Your VPS #{vps_number} • {container}", False)
+        add_field(embed, "Results", safe_code_block(output, max_chars=3300), False)
+        embed.set_footer(text=brand_footer(), icon_url=BOT_ICON_URL or None)
+        audit("owner_vps_diagnostic", ctx.author.id, target=container, detail=title[:80])
+        await _safe_edit(message, embed=embed)
+    except Exception as exc:
+        await _safe_edit(message, embed=error_embed(f"{title} Failed", user_error_text(exc, 650)))
+
+
+# Host diagnostics: six admin-only features.
+@bot.command(name="host-disk")
+@is_admin()
+@command_timeout(30)
+async def advanced_host_disk(ctx: commands.Context) -> None:
+    """Show host filesystem usage and mount points."""
+    await _advanced_host_report(ctx, "Host Disk Usage", [("Filesystems", ["df", "-hT"])])
+
+
+@bot.command(name="host-memory")
+@is_admin()
+@command_timeout(30)
+async def advanced_host_memory(ctx: commands.Context) -> None:
+    """Show host RAM and swap usage."""
+    await _advanced_host_report(ctx, "Host Memory", [("Memory", ["free", "-h"]), ("Memory details", ["cat", "/proc/meminfo"])])
+
+
+@bot.command(name="host-cpu")
+@is_admin()
+@command_timeout(30)
+async def advanced_host_cpu(ctx: commands.Context) -> None:
+    """Show host load, logical CPU count and processor details."""
+    await _advanced_host_report(ctx, "Host CPU", [
+        ("Load and uptime", ["uptime"]), ("Logical CPUs", ["nproc"]), ("CPU information", ["lscpu"]),
+    ])
+
+
+@bot.command(name="host-network")
+@is_admin()
+@command_timeout(30)
+async def advanced_host_network(ctx: commands.Context) -> None:
+    """Show host network interfaces and routes."""
+    await _advanced_host_report(ctx, "Host Network", [
+        ("Interfaces", ["ip", "-brief", "address"]), ("Routes", ["ip", "route"]),
+    ])
+
+
+@bot.command(name="host-firewall")
+@is_admin()
+@command_timeout(30)
+async def advanced_host_firewall(ctx: commands.Context) -> None:
+    """Show active host firewall rules without changing them."""
+    if shutil.which("ufw"):
+        argv = ["ufw", "status", "verbose"]
+    elif shutil.which("nft"):
+        argv = ["nft", "list", "ruleset"]
+    elif shutil.which("iptables"):
+        argv = ["iptables", "-S"]
+    else:
+        argv = ["uname", "-a"]
+    await _advanced_host_report(ctx, "Host Firewall", [("Firewall status (fallback to host info if unavailable)", argv)])
+
+
+@bot.command(name="host-security")
+@is_admin()
+@command_timeout(30)
+async def advanced_host_security(ctx: commands.Context) -> None:
+    """Show basic security-service and kernel-network settings."""
+    sections: List[Tuple[str, Sequence[str]]] = []
+    if shutil.which("systemctl"):
+        sections.append(("Security services", ["systemctl", "is-active", "fail2ban", "unattended-upgrades", "ssh"]))
+    if shutil.which("sysctl"):
+        sections.append(("Network kernel settings", ["sysctl", "net.ipv4.ip_forward", "net.ipv4.conf.all.accept_redirects", "net.ipv4.conf.all.send_redirects"]))
+    if not sections:
+        sections.append(("Host information", ["uname", "-a"]))
+    await _advanced_host_report(ctx, "Host Security Overview", sections)
+
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 # 13. ENTRY POINT
 # ═══════════════════════════════════════════════════════════════════════════
