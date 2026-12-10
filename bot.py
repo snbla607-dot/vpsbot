@@ -14023,34 +14023,47 @@ async def advanced_ai_fix(ctx: commands.Context, *, error: str = "") -> None:
 
 
 def _make_status_graph_png(snapshot: Dict[str, Any]) -> bytes:
-    """Render a compact PNG dashboard. Matplotlib is optional at runtime."""
+    """Render a historical CPU/RAM/disk PNG dashboard. Matplotlib is optional."""
     import io
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    labels = ["CPU", "RAM", "Disk"]
-    values = [
-        max(0.0, min(100.0, float(snapshot.get("cpu_pct") or 0))),
-        max(0.0, min(100.0, float(snapshot.get("ram_pct") or 0))),
-        max(0.0, min(100.0, float(snapshot.get("disk_pct") or 0))),
-    ]
-    fig, ax = plt.subplots(figsize=(9, 4.5), dpi=150)
-    bars = ax.bar(labels, values, width=0.52)
+    history = list(snapshot.get("history") or [])
+    fig, ax = plt.subplots(figsize=(10, 4.8), dpi=150)
+    if len(history) >= 2:
+        x = list(range(1, len(history) + 1))
+        series = (
+            ("CPU", "cpu_pct"),
+            ("RAM", "ram_pct"),
+            ("Disk", "disk_pct"),
+        )
+        for label, key in series:
+            values = [max(0.0, min(100.0, float(row.get(key) or 0))) for row in history]
+            ax.plot(x, values, marker="o", markersize=2.5, linewidth=1.8, label=label)
+        ax.set_xlabel("Recent host samples")
+        ax.legend(loc="upper left", frameon=False, ncol=3)
+    else:
+        labels = ["CPU", "RAM", "Disk"]
+        values = [
+            max(0.0, min(100.0, float(snapshot.get("cpu_pct") or 0))),
+            max(0.0, min(100.0, float(snapshot.get("ram_pct") or 0))),
+            max(0.0, min(100.0, float(snapshot.get("disk_pct") or 0))),
+        ]
+        bars = ax.bar(labels, values, width=0.52)
+        for bar, value in zip(bars, values):
+            ax.text(bar.get_x() + bar.get_width() / 2, min(98, value + 3), f"{value:.1f}%",
+                    ha="center", va="bottom", fontsize=10)
     ax.set_ylim(0, 100)
     ax.set_ylabel("Utilization (%)")
-    ax.set_title(f"{BOT_NAME} · Live Host Status")
+    ax.set_title(f"{BOT_NAME} · Live Host Resource History")
     ax.grid(axis="y", alpha=0.22)
     ax.set_axisbelow(True)
-    for bar, value in zip(bars, values):
-        ax.text(bar.get_x() + bar.get_width() / 2, min(98, value + 3), f"{value:.1f}%",
-                ha="center", va="bottom", fontsize=10)
     fig.tight_layout()
     output = io.BytesIO()
     fig.savefig(output, format="png", facecolor="white", bbox_inches="tight")
     plt.close(fig)
     return output.getvalue()
-
 
 @bot.command(name="status-image", aliases=["live-image", "graph-image"])
 @command_timeout(45)
@@ -14073,7 +14086,10 @@ async def advanced_status_image(ctx: commands.Context) -> None:
         )
         embed.set_image(url="attachment://sanity-live-status.png")
         embed.set_footer(text="Customized by @billi.v • live sample")
-        await message.delete()
+        try:
+            await message.delete()
+        except discord.HTTPException:
+            pass
         await ctx.send(embed=embed, file=file)
     except ImportError:
         await _safe_edit(message, embed=warning_embed(
