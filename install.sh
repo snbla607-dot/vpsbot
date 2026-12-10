@@ -263,7 +263,7 @@ prompt_value "DEFAULT_STORAGE_POOL" "Existing LXD storage pool name" "default"
 echo -e "${MAGENTA}${BOLD}  ╭─── BOT INFORMATION ───╮${NC}"
 watermark
 prompt_value "BOT_VERSION" "Version label" "Sanity"
-prompt_value "BOT_DEVELOPER" "Developer/team label" "Sanity"
+prompt_value "BOT_DEVELOPER" "Developer/team label" "Customized by @billi.v"
 prompt_value "BOT_THUMBNAIL_URL" "Embed thumbnail URL (optional)" ""
 prompt_value "BOT_ICON_URL" "Embed icon URL (optional)" ""
 
