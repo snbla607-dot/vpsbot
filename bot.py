@@ -11505,6 +11505,33 @@ async def exec_command(ctx: commands.Context, container_name: str, *, command: s
         await _safe_edit(message, embed=embed)
 
 
+@bot.command(name="lxd-status", aliases=["lxd-health", "lxd-check"])
+@is_admin()
+@with_typing
+@command_timeout(90)
+async def lxd_status(ctx: commands.Context) -> None:
+    """Show local LXD daemon, version, storage pools, networks and container inventory."""
+    message = await thinking(ctx.channel, "Checking LXD", "Reading the local LXD daemon and host resources…")
+    try:
+        version = await run_lxc_command("", "version", timeout=20)
+        pools = await run_lxc_command("", "storage list", timeout=30)
+        networks = await run_lxc_command("", "network list", timeout=30)
+        containers = await run_lxc_command("", "list --format csv -c n,s", timeout=30)
+    except Exception as exc:
+        await _safe_edit(message, embed=error_embed("LXD Unavailable",
+            "The local LXD daemon did not respond. Check `snap services lxd` and `lxc info`.\\n\\n" + user_error_text(exc, 500)))
+        return
+    names = [line.strip() for line in containers.splitlines() if line.strip()]
+    running = sum(1 for line in names if line.rsplit(",", 1)[-1].strip().upper() == "RUNNING")
+    embed = create_embed("LXD Host Health", "Local daemon responded successfully.", COLORS["success"])
+    add_field(embed, "Daemon", safe_code_block(version.strip() or "Version output unavailable", max_chars=700), False)
+    add_field(embed, "Containers", f"Total `{len(names)}` • Running `{running}` • Stopped `{len(names) - running}`", True)
+    add_field(embed, "Storage Pools", safe_code_block(pools.strip() or "No storage pools returned", max_chars=850), False)
+    add_field(embed, "Networks", safe_code_block(networks.strip() or "No networks returned", max_chars=850), False)
+    embed.set_footer(text=brand_footer(), icon_url=BOT_ICON_URL or None)
+    await _safe_edit(message, embed=embed)
+
+
 @bot.command(name="lxc-list", aliases=["containers"])
 @is_admin()
 @with_typing
