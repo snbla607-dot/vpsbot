@@ -135,19 +135,68 @@ valid_discord_id() {
     [[ "$1" =~ ^[0-9]{15,25}$ ]]
 }
 
-# ─────────────── STEP 1: DEPENDENCIES ───────────────
-section "1/7" "Installing System Dependencies"
+# ─────────────── STEP 1: HOST PREPARATION ───────────────
+section "1/7" "Updating System and Preparing LXD"
 
 export DEBIAN_FRONTEND=noninteractive
+export NEEDRESTART_MODE=a
+
+if [[ ! -r /etc/os-release ]]; then
+    fail "Cannot identify this operating system."
+fi
+. /etc/os-release
+case "${ID:-}" in
+    ubuntu|debian) ;;
+    *) fail "Unsupported OS: ${PRETTY_NAME:-unknown}. Use Ubuntu or Debian." ;;
+esac
+
+command -v apt-get >/dev/null 2>&1 || fail "APT is required on Ubuntu/Debian."
+
 (apt-get update -y >/dev/null 2>&1) &
-spinner "$!" "Updating package lists"
+spinner "$!" "Refreshing APT package indexes"
+
+(apt-get upgrade -y >/dev/null 2>&1) &
+spinner "$!" "Applying available system updates"
+
+(apt-get install -y apt-transport-https software-properties-common \
+    ca-certificates curl wget gnupg lsb-release snapd \
+    >/dev/null 2>&1) &
+spinner "$!" "Installing base tools and Snap support"
+
+# LXD is installed from the official Snap channel. Never reset an existing
+# LXD installation: existing instances, pools, profiles and networks stay intact.
+if ! command -v lxd >/dev/null 2>&1 && [[ ! -x /snap/bin/lxd ]]; then
+    systemctl enable --now snapd.socket >/dev/null 2>&1 || true
+    systemctl start snapd.service >/dev/null 2>&1 || true
+    (snap install lxd >/dev/null 2>&1) &
+    spinner "$!" "Installing LXD from the stable Snap channel"
+fi
+
+if [[ -x /snap/bin/lxd ]]; then
+    export PATH="/snap/bin:$PATH"
+fi
+command -v lxd >/dev/null 2>&1 || fail "LXD installation failed or lxd is not on PATH."
+command -v lxc >/dev/null 2>&1 || fail "LXC client was not found after installing LXD."
+
+# Initialize only a genuinely uninitialized LXD daemon. Do not run lxd init
+# against a working daemon because that could alter existing host settings.
+if ! lxc info >/dev/null 2>&1; then
+    echo -e "${YELLOW}  ⚠ LXD is installed but not initialized. Applying the non-interactive default setup.${NC}"
+    (lxd init --auto >/dev/null 2>&1) &
+    spinner "$!" "Initializing new LXD host"
+fi
+
+lxc info >/dev/null 2>&1 || fail "LXD daemon is not responding. Check: systemctl status snap.lxd.daemon"
+echo -e "${GREEN}  ✔ LXD daemon is installed and responding${NC}"
+watermark
 
 (apt-get install -y git python3 python3-venv python3-pip python3-dev \
     build-essential libffi-dev libssl-dev curl wget nano ca-certificates \
+    jq htop rsync sqlite3 openssh-client \
     >/dev/null 2>&1) &
-spinner "$!" "Installing Git, Python and system packages"
+spinner "$!" "Installing Git, Python and application dependencies"
 
-echo -e "${GREEN}  ✔ System dependencies installed${NC}"
+echo -e "${GREEN}  ✔ Host dependencies and LXD are ready${NC}"
 watermark
 
 # ─────────────── STEP 2: REPOSITORY ───────────────
