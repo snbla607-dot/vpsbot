@@ -29,7 +29,7 @@ Sanity is a Discord-based VPS/LXC management bot with a companion Web SSH interf
 - Container audit and database backup commands
 - Role-based VPS access controls
 
-> Feature availability depends on host setup and `.env` settings. LXD/LXC must be installed and initialized separately. Review firewall rules and Web SSH exposure before production use.
+> Feature availability depends on host setup and `.env` settings. The installer now prepares Ubuntu/Debian, installs LXD when missing, and initializes only a host whose LXD daemon is not already configured. Existing LXD instances, pools, profiles and networks are not intentionally reset. Review firewall rules and Web SSH exposure before production use.
 
 ## One-line installation
 
@@ -39,9 +39,9 @@ On Ubuntu/Debian, run as root:
 bash <(curl -fsSL https://raw.githubusercontent.com/snbla607-dot/vpsbot/main/install.sh)
 ```
 
-The installer downloads the application and starts an interactive setup wizard. You enter the Discord token, main admin ID, optional VPS role ID, VPS public IP/hostname, command prefix, storage pool, Web SSH settings, and extra owner IDs during installation. The token is hidden while typing.
+The installer first updates APT indexes and upgrades installed packages, installs base tools and Snap support, installs LXD if missing, and checks the LXD daemon. It only runs `lxd init --auto` when LXD is not already initialized. It then downloads the application and starts an interactive setup wizard. You enter the Discord token, main admin ID, optional VPS role ID, VPS public IP/hostname, command prefix, storage pool, Web SSH settings, and extra owner IDs during installation. The token is hidden while typing.
 
-The wizard writes the values to `/opt/sanity/.env` with file permissions `600`, installs Python dependencies, and creates/enables the `sanity` systemd service.
+The wizard writes the values to `/opt/sanity/.env` with file permissions `600`, installs Python dependencies from `requirements.txt` in an isolated virtual environment, and creates/enables the `sanity` systemd service.
 
 ## What you need before installing
 
@@ -73,7 +73,8 @@ systemctl restart sanity
 - `bot.py` — Discord bot application
 - `webssh.html` — Web SSH frontend
 - `.env.example` — safe configuration template; no live secrets
-- `install.sh` — interactive one-line installer
+- `install.sh` — host preparation, LXD setup, dependency installation and interactive wizard
+- `requirements.txt` — Python dependency manifest
 - `README.md` — documentation
 
 ## Security
