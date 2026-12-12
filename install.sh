@@ -232,10 +232,14 @@ python3 -m venv "$INSTALL_DIR/venv"
 ("$INSTALL_DIR/venv/bin/python" -m pip install --upgrade pip wheel >/dev/null 2>&1) &
 spinner "$!" "Preparing isolated Python environment"
 
-("$INSTALL_DIR/venv/bin/pip" install --quiet \
-    discord.py python-dotenv PyNaCl argon2-cffi cryptography \
-    paramiko Flask flask-cors psutil aiohttp requests >/dev/null 2>&1) &
-spinner "$!" "Installing Sanity Python packages"
+if [[ -f "$INSTALL_DIR/requirements.txt" ]]; then
+    ("$INSTALL_DIR/venv/bin/python" -m pip install --quiet -r "$INSTALL_DIR/requirements.txt" >/dev/null 2>&1) &
+else
+    ("$INSTALL_DIR/venv/bin/python" -m pip install --quiet \
+        discord.py python-dotenv PyNaCl argon2-cffi cryptography \
+        paramiko Flask flask-cors psutil aiohttp requests >/dev/null 2>&1) &
+fi
+spinner "$!" "Installing all Sanity Python dependencies"
 
 echo -e "${GREEN}  ✔ Python environment ready${NC}"
 watermark
