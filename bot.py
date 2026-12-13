@@ -3778,7 +3778,7 @@ async def provision_container(container_name: str, os_version: str, node_id: int
     pool = storage_pool or DEFAULT_STORAGE_POOL
     await run_lxc_command(
         container_name,
-        f"init {shlex.quote("images:ubuntu/24.04" if os_version.strip().lower() == "ubuntu:24.04" else os_version)} {shlex.quote(container_name)} -s {shlex.quote(pool)}",
+        f"init {shlex.quote('images:ubuntu/24.04' if os_version.strip().lower() == 'ubuntu:24.04' else os_version)} {shlex.quote(container_name)} -s {shlex.quote(pool)}",
         timeout=900, node_id=node_id,
     )
     await run_lxc_argv(container_name, ["config", "set", container_name, "limits.memory", f"{int(ram_gb) * 1024}MB"],
