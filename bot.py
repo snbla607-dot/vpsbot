@@ -7776,6 +7776,111 @@ async def graph_command(ctx: commands.Context, target: str = "host", points: int
     await ctx.send(embed=embed)
 
 
+
+
+@bot.command(name="graphpng", aliases=["graph-image", "chartpng"])
+@with_typing
+@command_timeout(90)
+async def graph_image_command(ctx: commands.Context, target: str = "host",
+                              points: int = GRAPH_POINTS) -> None:
+    """Render historical CPU/RAM usage as a high-resolution PNG chart.
+
+    Usage: !graphpng host [points] | !graphpng <your-container> [points]
+    """
+    target = (target or "host").strip()
+    points = clamp_int(points, 8, 60, GRAPH_POINTS)
+
+    if target.lower() == "host":
+        if not is_admin_id(ctx.author.id):
+            await ctx.send(embed=error_embed(
+                "Admins Only",
+                f"Host graphs require admin permissions. Try {PREFIX}graphpng <your-container>."
+            ))
+            return
+        history = await run_blocking(get_host_history, points)
+        title = f"{BOT_NAME} · HOST PERFORMANCE"
+    else:
+        vps = await run_blocking(get_vps_by_container, target)
+        if not vps or (str(vps["user_id"]) != str(ctx.author.id) and not is_admin_id(ctx.author.id)):
+            await ctx.send(embed=error_embed("Access Denied", f"No server named {target} is yours."))
+            return
+        history = await run_blocking(get_usage_history, target, points)
+        title = f"{BOT_NAME} · {target.upper()}"
+
+    if len(history) < 3:
+        await ctx.send(embed=warning_embed(
+            "Not Enough Data", "At least three monitoring samples are needed to render a chart."
+        ))
+        return
+
+    try:
+        from io import BytesIO
+        from PIL import Image, ImageDraw, ImageFont
+    except ImportError:
+        await ctx.send(embed=error_embed(
+            "Chart Renderer Missing",
+            "Install Pillow with python3 -m pip install Pillow, then restart the bot."
+        ))
+        return
+
+    width, height = 1280, 720
+    image = Image.new("RGB", (width, height), "#090d14")
+    draw = ImageDraw.Draw(image)
+    font = ImageFont.load_default()
+    small = ImageFont.load_default()
+    draw.rounded_rectangle((28, 28, width - 28, height - 28), radius=28,
+                           fill="#111925", outline="#263548", width=2)
+    draw.text((72, 66), title, fill="#e8f0fb", font=font)
+    draw.text((72, 100), f"LIVE HISTORY  /  {len(history)} SAMPLES  /  LAST {points} POINTS",
+              fill="#8295ad", font=small)
+
+    cpu = [max(0.0, min(100.0, float(row.get("cpu_pct", 0) or 0))) for row in history]
+    ram = [max(0.0, min(100.0, float(row.get("ram_pct", 0) or 0))) for row in history]
+    left, top, right, bottom = 112, 174, 1190, 574
+    plot_w, plot_h = right - left, bottom - top
+
+    for level in (0, 25, 50, 75, 100):
+        y = bottom - int(plot_h * level / 100)
+        draw.line((left, y, right, y), fill="#263548", width=2 if level == 0 else 1)
+        draw.text((62, y - 7), f"{level:>3}%", fill="#8295ad", font=small)
+
+    def points_for(series):
+        count = len(series)
+        if count == 1:
+            return [(left, bottom - int(plot_h * series[0] / 100))]
+        return [
+            (left + int(plot_w * index / (count - 1)),
+             bottom - int(plot_h * value / 100))
+            for index, value in enumerate(series)
+        ]
+
+    cpu_points, ram_points = points_for(cpu), points_for(ram)
+    draw.line(cpu_points, fill="#45c8ff", width=5, joint="curve")
+    draw.line(ram_points, fill="#a78bfa", width=5, joint="curve")
+    for coords, color in ((cpu_points, "#45c8ff"), (ram_points, "#a78bfa")):
+        for x, y in coords:
+            draw.ellipse((x - 4, y - 4, x + 4, y + 4), fill=color)
+
+    draw.rounded_rectangle((72, 610, 1208, 670), radius=16,
+                           fill="#172231", outline="#2a3b50")
+    draw.ellipse((100, 632, 116, 648), fill="#45c8ff")
+    draw.text((130, 632), f"CPU  {cpu[-1]:.1f}%", fill="#dceeff", font=font)
+    draw.ellipse((360, 632, 376, 648), fill="#a78bfa")
+    draw.text((390, 632), f"RAM  {ram[-1]:.1f}%", fill="#e8ddff", font=font)
+    draw.text((850, 632), datetime.now().strftime("GENERATED %Y-%m-%d %H:%M:%S"),
+              fill="#8295ad", font=small)
+
+    buffer = BytesIO()
+    image.save(buffer, format="PNG", optimize=True)
+    buffer.seek(0)
+    attachment = discord.File(buffer, filename="sanity-performance.png")
+    embed = create_embed("Performance image graph", f"Historical CPU and RAM usage for {target}.",
+                         COLORS["ocean"])
+    embed.set_image(url="attachment://sanity-performance.png")
+    embed.set_footer(text=brand_footer())
+    await ctx.send(embed=embed, file=attachment)
+
+
 @bot.command(name="anim", aliases=["animations"])
 @is_admin()
 async def anim_toggle(ctx: commands.Context, state: str = None) -> None:
