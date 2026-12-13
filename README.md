@@ -72,6 +72,8 @@ systemctl restart sanity
 
 - `bot.py` — Discord bot application
 - `webssh.html` — Web SSH frontend
+- `!graphpng host [points]` — render historical host CPU/RAM data as a high-resolution PNG
+- `!graphpng <container> [points]` — render an owned VPS CPU/RAM history chart
 - `.env.example` — safe configuration template; no live secrets
 - `install.sh` — interactive one-line installer
 - `README.md` — documentation
