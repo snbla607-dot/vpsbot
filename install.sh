@@ -185,7 +185,7 @@ spinner "$!" "Preparing isolated Python environment"
 
 ("$INSTALL_DIR/venv/bin/pip" install --quiet \
     discord.py python-dotenv PyNaCl argon2-cffi cryptography \
-    paramiko Flask flask-cors psutil aiohttp requests >/dev/null 2>&1) &
+    paramiko Flask flask-cors psutil aiohttp requests Pillow >/dev/null 2>&1) &
 spinner "$!" "Installing Sanity Python packages"
 
 echo -e "${GREEN}  ✔ Python environment ready${NC}"
