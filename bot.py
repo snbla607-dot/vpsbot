@@ -170,7 +170,7 @@ def _env_id(key: str, default: int = 0) -> int:
         return default
 
 
-BOT_NAME: str = str(_env("BOT_NAME", "Sanity"))
+BOT_NAME: str = str(_env("BOT_NAME", "CatDev"))
 PREFIX: str = str(_env("PREFIX", "!"))
 DISCORD_TOKEN: Optional[str] = _env("DISCORD_TOKEN")
 YOUR_SERVER_IP: str = str(_env("YOUR_SERVER_IP", "127.0.0.1"))
@@ -2855,11 +2855,11 @@ async def apply_internal_permissions(container_name: str, node_id: int) -> None:
     script = """
 set -e
 mkdir -p /etc/sysctl.d
-cat > /etc/sysctl.d/99-sanity.conf <<'EOF'
+cat > /etc/sysctl.d/99-catdev.conf <<'EOF'
 net.ipv4.ip_unprivileged_port_start=0
 net.ipv4.ping_group_range=0 2147483647
 EOF
-sysctl -p /etc/sysctl.d/99-sanity.conf >/dev/null 2>&1 || true
+sysctl -p /etc/sysctl.d/99-catdev.conf >/dev/null 2>&1 || true
 
 # Make sure ssh is reachable and has a host key.
 if command -v ssh-keygen >/dev/null 2>&1; then
@@ -7109,7 +7109,7 @@ intents.guilds = True
 intents.dm_messages = True
 
 
-class SanityBot(commands.Bot):
+class CatDevBot(commands.Bot):
     """Custom client: keeps the event loop healthy and supervises background jobs."""
 
     def __init__(self) -> None:
@@ -7388,7 +7388,7 @@ class SanityBot(commands.Bot):
             return False
 
 
-bot = SanityBot()
+bot = CatDevBot()
 
 # Convenience alias used by the permission decorators.
 def is_admin() -> Callable:
