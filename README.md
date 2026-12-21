@@ -121,6 +121,27 @@ To inspect recent errors:
 journalctl -u catdev -n 100 --no-pager
 ```
 
+## Host systemd service manager
+
+CatDev includes an admin-only Discord service manager for a fixed allow-list of host services. It does not execute arbitrary shell commands or accept arbitrary unit names.
+
+```text
+!services
+!systemctl status catdev
+!systemctl restart vbot
+!systemctl restart sshx
+!systemctl status ssh
+!systemctl restart pinggy
+!systemctl restart cloudflared
+!systemctl status nginx
+```
+
+Supported service aliases: `catdev`, `vbot`, `ssh`, `sshd`, `sshx`, `pinggy`, `cloudflared`, `nginx`, `fail2ban`, `docker`, `lxd`, and `wings`.
+
+Supported actions: `start`, `stop`, `restart`, `reload`, `status`, `enable`, `disable`, `is-active`, and `is-enabled`. SSH and LXD are protected from stop/disable operations through Discord to reduce the risk of losing host access or interrupting the container fleet. The service unit must already exist on the host; CatDev does not install SSHX, Pinggy, or Cloudflared automatically.
+
+Commands are restricted to configured service names and require a CatDev administrator. For direct host access, use `systemctl` and `journalctl` over SSH.
+
 ## Repository files
 
 - `bot.py` — Discord bot application
