@@ -40,7 +40,7 @@ Run the installer on a supported Ubuntu/Debian VPS as root:
 bash <(curl -fsSL https://raw.githubusercontent.com/snbla607-dot/vpsbot/main/install.sh)
 ```
 
-The interactive installer installs Python dependencies, downloads CatDev, asks for the Discord token and server settings, creates `/opt/catdev/.env` with private permissions, and configures the `catdev` systemd service.
+The interactive installer installs Python dependencies, downloads CatDev, asks for the Discord token and server settings, creates `/opt/catdev/.env` with private permissions, and configures the `vbot` systemd service.
 
 ## Install and initialize LXD
 
@@ -100,7 +100,7 @@ To edit settings:
 
 ```bash
 nano /opt/catdev/.env
-systemctl restart catdev
+systemctl restart vbot
 ```
 
 Keep the file private. It contains the Discord bot token.
@@ -108,22 +108,22 @@ Keep the file private. It contains the Discord bot token.
 ## Service management
 
 ```bash
-systemctl status catdev
+systemctl status vbot
 systemctl restart catdev
-systemctl stop catdev
-systemctl start catdev
-journalctl -u catdev -f
+systemctl stop vbot
+systemctl start vbot
+journalctl -u vbot -f
 ```
 
 To inspect recent errors:
 
 ```bash
-journalctl -u catdev -n 100 --no-pager
+journalctl -u vbot -n 100 --no-pager
 ```
 
 ## Host systemd service manager
 
-CatDev includes an admin-only Discord service manager for a fixed allow-list of host services. It does not execute arbitrary shell commands or accept arbitrary unit names.
+CatDev includes an admin-only Discord service manager for a fixed allow-list of host services. The bot runs as `vbot.service`; the manager does not execute arbitrary shell commands or accept arbitrary unit names.
 
 ```text
 !services
@@ -136,9 +136,9 @@ CatDev includes an admin-only Discord service manager for a fixed allow-list of 
 !systemctl status nginx
 ```
 
-Supported service aliases: `catdev`, `vbot`, `ssh`, `sshd`, `sshx`, `pinggy`, `cloudflared`, `nginx`, `fail2ban`, `docker`, `lxd`, and `wings`.
+Supported service aliases: `vbot`, `ssh`, `sshd`, `sshx`, `pinggy`, `cloudflared`, `nginx`, `fail2ban`, `docker`, `lxd`, and `wings`.
 
-Supported actions: `start`, `stop`, `restart`, `reload`, `status`, `enable`, `disable`, `is-active`, and `is-enabled`. SSH and LXD are protected from stop/disable operations through Discord to reduce the risk of losing host access or interrupting the container fleet. The service unit must already exist on the host; CatDev does not install SSHX, Pinggy, or Cloudflared automatically.
+Supported actions: `start`, `stop`, `restart`, `reload`, `status`, `enable`, `disable`, `is-active`, and `is-enabled`. SSH and LXD are protected from stop/disable operations through Discord to reduce the risk of losing host access or interrupting the container fleet. The service unit must already exist on the host; CatDev does not install SSHX, Pinggy, or Cloudflared automatically. The `!manage` GUI includes a **Connections** panel for SSHX, Pinggy, and Cloudflared status and configured public URLs. Set `SSHX_PUBLIC_URL`, `PINGGY_PUBLIC_URL`, and `CLOUDFLARED_PUBLIC_URL` in `/opt/catdev/.env` to display URLs. Start/stop/restart buttons are admin-only. These are host-level tunnel services and must be configured to target the intended VPS before use. The existing **Web SSH** button provides browser-based SSH access to the selected VPS.
 
 Commands are restricted to configured service names and require a CatDev administrator. For direct host access, use `systemctl` and `journalctl` over SSH.
 
