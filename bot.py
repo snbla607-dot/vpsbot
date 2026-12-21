@@ -13864,6 +13864,105 @@ async def quick_help(ctx: commands.Context) -> None:
     await ctx.send(embed=embed)
 
 
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 12.9 HOST SERVICE MANAGER (ADMIN ONLY)
+# ═══════════════════════════════════════════════════════════════════════════
+
+# Deliberately allow-list host units; never accept arbitrary unit names or shell commands.
+HOST_SERVICE_UNITS: Dict[str, str] = {
+    "catdev": "catdev.service",
+    "vbot": "vbot.service",
+    "ssh": "ssh.service",
+    "sshd": "sshd.service",
+    "sshx": "sshx.service",
+    "pinggy": "pinggy.service",
+    "cloudflared": "cloudflared.service",
+    "nginx": "nginx.service",
+    "fail2ban": "fail2ban.service",
+    "docker": "docker.service",
+    "lxd": "snap.lxd.daemon.service",
+    "wings": "wings.service",
+}
+HOST_SERVICE_ACTIONS: FrozenSet[str] = frozenset({
+    "start", "stop", "restart", "reload", "status", "enable", "disable",
+    "is-active", "is-enabled",
+})
+HOST_SERVICE_PROTECTED: FrozenSet[str] = frozenset({
+    "ssh.service", "sshd.service", "snap.lxd.daemon.service"
+})
+
+async def _run_host_systemctl(action: str, unit: str) -> Tuple[int, str]:
+    """Run one validated systemctl operation without a shell."""
+    def _run() -> subprocess.CompletedProcess:
+        return subprocess.run(
+            ["/usr/bin/systemctl", action, unit],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, timeout=25, check=False,
+            env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C"},
+        )
+    try:
+        result = await asyncio.to_thread(_run)
+        output = (result.stdout or "").strip() or "(systemctl returned no output)"
+        return result.returncode, output[:3500]
+    except FileNotFoundError:
+        return 127, "systemctl was not found on this host."
+    except subprocess.TimeoutExpired:
+        return 124, "systemctl operation timed out after 25 seconds."
+    except Exception as exc:
+        logger.warning("Host service operation failed for %s: %s", unit, exc)
+        return 1, f"Operation failed: {type(exc).__name__}"
+
+@bot.command(name="services", aliases=["service-list", "svc-list"])
+async def host_services_list(ctx: commands.Context) -> None:
+    """Show supported host systemd units and their current state."""
+    if not is_admin_id(ctx.author.id):
+        await ctx.send("⛔ Admin only.")
+        return
+    lines = []
+    for key, unit in HOST_SERVICE_UNITS.items():
+        code, output = await _run_host_systemctl("is-active", unit)
+        state = output.splitlines()[0].strip() if output else ("active" if code == 0 else "unknown")
+        lines.append(f"`{key:<10}` `{state}` — `{unit}`")
+    embed = create_embed("🧰 Host services", "\n".join(lines), COLORS["info"])
+    embed.set_footer(text="Admin-only • allow-listed systemd units")
+    await ctx.send(embed=embed)
+
+@bot.command(name="systemctl", aliases=["service", "svc"])
+async def host_systemctl(ctx: commands.Context, action: str = "", service: str = "") -> None:
+    """Admin-only systemd manager. Usage: !systemctl <action> <service>."""
+    if not is_admin_id(ctx.author.id):
+        await ctx.send("⛔ Admin only.")
+        return
+    action = action.strip().lower()
+    service_key = service.strip().lower()
+    if not action or not service_key:
+        await ctx.send(
+            f"**Usage:** `{PREFIX}systemctl <action> <service>`\n"
+            f"**Actions:** `start`, `stop`, `restart`, `reload`, `status`, `enable`, `disable`, `is-active`, `is-enabled`\n"
+            f"**Services:** `{', '.join(HOST_SERVICE_UNITS)}`\nUse `{PREFIX}services` to view states."
+        )
+        return
+    if action not in HOST_SERVICE_ACTIONS:
+        await ctx.send("⛔ Unsupported action.")
+        return
+    unit = HOST_SERVICE_UNITS.get(service_key)
+    if not unit:
+        await ctx.send(f"⛔ Service is not allow-listed. Use `{PREFIX}services`.")
+        return
+    if unit in HOST_SERVICE_PROTECTED and action in {"stop", "disable"}:
+        await ctx.send(f"⛔ `{unit}` cannot be stopped or disabled through Discord to protect host access and the LXD fleet.")
+        return
+    await ctx.typing()
+    code, output = await _run_host_systemctl(action, unit)
+    colour = COLORS["success"] if code == 0 else COLORS["warning"]
+    embed = create_embed(
+        f"⚙️ systemctl {action} · {service_key}",
+        f"```text\n{output}\n```\nExit code: `{code}`",
+        colour,
+    )
+    embed.set_footer(text=f"Requested by {ctx.author} • allow-listed host operation")
+    await ctx.send(embed=embed)
 # ═══════════════════════════════════════════════════════════════════════════
 # 13. ENTRY POINT
 # ═══════════════════════════════════════════════════════════════════════════
