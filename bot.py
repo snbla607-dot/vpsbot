@@ -8187,6 +8187,38 @@ class ShareModal(discord.ui.Modal, title="Share access"):
         await self.view_ref.refresh_view(interaction, vps)
 
 
+class HostTunnelControlView(discord.ui.View):
+    """Admin-only controls for allow-listed host tunnel services."""
+    def __init__(self, author_id: int, service: str, unit: str):
+        super().__init__(timeout=180)
+        self.author_id = int(author_id)
+        self.service = service
+        self.unit = unit
+        for action, style in (("start", discord.ButtonStyle.success),
+                              ("stop", discord.ButtonStyle.secondary),
+                              ("restart", discord.ButtonStyle.primary),
+                              ("status", discord.ButtonStyle.secondary)):
+            button = discord.ui.Button(label=action.title(), style=style)
+            async def callback(interaction: discord.Interaction, op: str = action) -> None:
+                if not is_admin_id(interaction.user.id):
+                    await interaction.response.send_message("⛔ Host tunnel controls are admin-only.", ephemeral=True)
+                    return
+                await safe_defer(interaction, ephemeral=True)
+                code, output = await _run_host_systemctl(op, self.unit)
+                colour = COLORS["success"] if code == 0 else COLORS["warning"]
+                embed = create_embed(f"⚙️ {self.service.upper()} · {op}",
+                                     f"Exit code: {code}\n{output[:2500]}", colour)
+                await interaction.followup.send(embed=embed, ephemeral=True)
+            button.callback = callback
+            self.add_item(button)
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.author_id:
+            await interaction.response.send_message("This connection panel belongs to another user.", ephemeral=True)
+            return False
+        return True
+
+
 class ManageView(PanelView):
     """
     The control room: everything an owner (or admin) can do to one VPS.
@@ -8399,10 +8431,16 @@ class ManageView(PanelView):
         self.add_button(label="🔴 Live" if not self.live else "⏸️ Pause Live",
                         style=discord.ButtonStyle.success if self.live else discord.ButtonStyle.secondary,
                         emoji="📡", callback=self._toggle_live, row=(rows or 0) + 2)
+        self.add_button(label="SSHX", style=discord.ButtonStyle.secondary, emoji="🔗",
+                        callback=partial(self._tunnel_service, service="sshx"), row=(rows or 0) + 3)
+        self.add_button(label="Pinggy", style=discord.ButtonStyle.secondary, emoji="📡",
+                        callback=partial(self._tunnel_service, service="pinggy"), row=(rows or 0) + 3)
+        self.add_button(label="Cloudflared", style=discord.ButtonStyle.secondary, emoji="☁️",
+                        callback=partial(self._tunnel_service, service="cloudflared"), row=(rows or 0) + 3)
         self.add_button(label="Refresh", style=discord.ButtonStyle.primary, emoji="🔄",
-                        callback=self._refresh_panel, row=(rows or 0) + 3)
+                        callback=self._refresh_panel, row=(rows or 0) + 4)
         self.add_button(label="Close", style=discord.ButtonStyle.danger, emoji="✖️",
-                        callback=self._close, row=(rows or 0) + 3)
+                        callback=self._close, row=(rows or 0) + 4)
 
     # ── navigation ───────────────────────────────────────────────────────────
     async def _prev_page(self, interaction: discord.Interaction) -> None:
@@ -8554,6 +8592,36 @@ class ManageView(PanelView):
         await interaction.followup.send(embed=embed, ephemeral=True,
                                         view=WebSSHLinkView(interaction.user.id, token,
                                                             vps["container_name"]))
+
+    # ── host tunnel connections ───────────────────────────────────────────────
+    async def _tunnel_service(self, interaction: discord.Interaction, service: str) -> None:
+        service = service.strip().lower()
+        units = {"sshx": "sshx.service", "pinggy": "pinggy.service",
+                 "cloudflared": "cloudflared.service"}
+        url_keys = {"sshx": "SSHX_PUBLIC_URL", "pinggy": "PINGGY_PUBLIC_URL",
+                    "cloudflared": "CLOUDFLARED_PUBLIC_URL"}
+        unit = units.get(service)
+        if not unit:
+            await interaction.response.send_message("Unknown connection service.", ephemeral=True)
+            return
+        await safe_defer(interaction, ephemeral=True)
+        code, output = await _run_host_systemctl("is-active", unit)
+        state = output.splitlines()[0].strip() if output else ("active" if code == 0 else "unknown")
+        public_url = str(_env(url_keys[service], "") or "").strip()
+        embed = create_embed(f"🔌 {service.upper()} · Connection",
+                             f"Host tunnel service status: **{state}**",
+                             COLORS["success"] if state == "active" else COLORS["warning"])
+        if public_url:
+            add_field(embed, "🌐 Connection URL", public_url, False)
+        else:
+            add_field(embed, "🌐 Connection URL",
+                      f"Not configured. Set {url_keys[service]} in the bot .env.", False)
+        add_field(embed, "ℹ️ Scope",
+                  "This controls the host's systemd tunnel service, not a per-VPS tunnel. "
+                  "Configure its tunnel target separately before starting it.", False)
+        await interaction.followup.send(embed=embed,
+                                        view=HostTunnelControlView(interaction.user.id, service, unit),
+                                        ephemeral=True)
 
     # ── ports ────────────────────────────────────────────────────────────────
     async def _ports(self, interaction: discord.Interaction) -> None:
@@ -13871,7 +13939,6 @@ async def quick_help(ctx: commands.Context) -> None:
 
 # Deliberately allow-list host units; never accept arbitrary unit names or shell commands.
 HOST_SERVICE_UNITS: Dict[str, str] = {
-    "catdev": "catdev.service",
     "vbot": "vbot.service",
     "ssh": "ssh.service",
     "sshd": "sshd.service",
