@@ -13936,6 +13936,8 @@ async def host_systemctl(ctx: commands.Context, action: str = "", service: str =
         return
     action = action.strip().lower()
     service_key = service.strip().lower()
+    if service_key.endswith(".service"):
+        service_key = service_key[:-8]
     if not action or not service_key:
         await ctx.send(
             f"**Usage:** `{PREFIX}systemctl <action> <service>`\n"
