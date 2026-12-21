@@ -7,7 +7,7 @@ set -Eeuo pipefail
 APP_NAME="CatDev"
 REPO_URL="https://github.com/snbla607-dot/vpsbot.git"
 INSTALL_DIR="/opt/catdev"
-SERVICE_NAME="catdev"
+SERVICE_NAME="vbot"
 
 # ─────────────── COLORS ───────────────
 RED='\033[0;31m'
@@ -383,6 +383,12 @@ watermark
 # ─────────────── STEP 6: CREATE SERVICE ───────────────
 section "6/7" "Creating CatDev System Service"
 
+# Migrate the previous unit name so the bot is not started twice.
+if [[ -f /etc/systemd/system/catdev.service ]]; then
+    systemctl disable --now catdev.service >/dev/null 2>&1 || true
+    rm -f /etc/systemd/system/catdev.service
+fi
+
 cat > "/etc/systemd/system/${SERVICE_NAME}.service" <<EOF
 [Unit]
 Description=CatDev VPS Management Bot
@@ -425,7 +431,7 @@ if systemctl is-active --quiet "$SERVICE_NAME"; then
 else
     STATUS="${RED}${BOLD}FAILED${NC}"
     echo -e "${RED}${BOLD}  ✖ CatDev service did not start successfully${NC}"
-    echo -e "${YELLOW}  → Check: journalctl -u catdev -n 100 --no-pager${NC}"
+    echo -e "${YELLOW}  → Check: journalctl -u vbot -n 100 --no-pager${NC}"
 fi
 
 if ! command -v lxc >/dev/null 2>&1; then
@@ -457,10 +463,10 @@ watermark
 echo
 echo -e "${YELLOW}${BOLD}  USEFUL COMMANDS${NC}"
 watermark
-echo -e "     ${CYAN}systemctl status catdev${NC}       ${DIM}→ Check status${NC}"
-echo -e "     ${CYAN}systemctl restart catdev${NC}      ${DIM}→ Restart bot${NC}"
-echo -e "     ${CYAN}systemctl stop catdev${NC}         ${DIM}→ Stop bot${NC}"
-echo -e "     ${CYAN}journalctl -u catdev -f${NC}       ${DIM}→ Live logs${NC}"
+echo -e "     ${CYAN}systemctl status vbot${NC}       ${DIM}→ Check status${NC}"
+echo -e "     ${CYAN}systemctl restart vbot${NC}      ${DIM}→ Restart bot${NC}"
+echo -e "     ${CYAN}systemctl stop vbot${NC}         ${DIM}→ Stop bot${NC}"
+echo -e "     ${CYAN}journalctl -u vbot -f${NC}       ${DIM}→ Live logs${NC}"
 echo -e "     ${CYAN}nano /opt/catdev/.env${NC}         ${DIM}→ Edit configuration${NC}"
 echo
 watermark
