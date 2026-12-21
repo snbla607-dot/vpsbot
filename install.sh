@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SANITY VPS BOT INSTALLER
+# CATDEV VPS BOT INSTALLER
 # Repository: https://github.com/snbla607-dot/vpsbot
 
 set -Eeuo pipefail
@@ -23,7 +23,7 @@ NC='\033[0m'
 
 # ─────────────── BRANDING ───────────────
 watermark() {
-    echo -e "${MAGENTA}${DIM}             ────────── SANITY ──────────${NC}"
+    echo -e "${MAGENTA}${DIM}             ────────── CATDEV ──────────${NC}"
 }
 
 typewriter() {
@@ -86,7 +86,7 @@ cat <<'EOF'
 EOF
 echo -e "${NC}"
 echo -e "${YELLOW}${BOLD}"
-typewriter "             SANITY VPS BOT — AUTO SETUP WIZARD" 0.015
+typewriter "             CATDEV VPS BOT — AUTO SETUP WIZARD" 0.015
 echo -e "${NC}"
 watermark
 echo
@@ -195,7 +195,7 @@ watermark
 section "4/7" "Configuring CatDev Environment"
 
 echo -e "${CYAN}  ┌────────────────────────────────────────────────────────┐${NC}"
-echo -e "${CYAN}  │${NC}  ${WHITE}${BOLD}SANITY CONFIGURATION WIZARD${NC}                         ${CYAN}│${NC}"
+echo -e "${CYAN}  │${NC}  ${WHITE}${BOLD}CATDEV CONFIGURATION WIZARD${NC}                         ${CYAN}│${NC}"
 echo -e "${CYAN}  │${NC}  ${DIM}Enter your settings. Press ENTER to use defaults.${NC}   ${CYAN}│${NC}"
 echo -e "${CYAN}  └────────────────────────────────────────────────────────┘${NC}"
 watermark
