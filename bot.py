@@ -8187,6 +8187,44 @@ class ShareModal(discord.ui.Modal, title="Share access"):
         await self.view_ref.refresh_view(interaction, vps)
 
 
+class HostTunnelMenuView(discord.ui.View):
+    """Connection-service picker for the VPS manage GUI."""
+    def __init__(self, author_id: int):
+        super().__init__(timeout=180)
+        self.author_id = int(author_id)
+        for service, emoji in (("sshx", "🔗"), ("pinggy", "📡"), ("cloudflared", "☁️")):
+            button = discord.ui.Button(label=service.title(), emoji=emoji,
+                                       style=discord.ButtonStyle.secondary)
+            async def callback(interaction: discord.Interaction, key: str = service) -> None:
+                if interaction.user.id != self.author_id:
+                    await interaction.response.send_message("This connection panel belongs to another user.", ephemeral=True)
+                    return
+                await safe_defer(interaction, ephemeral=True)
+                unit = key + ".service"
+                url_key = {"sshx": "SSHX_PUBLIC_URL", "pinggy": "PINGGY_PUBLIC_URL",
+                           "cloudflared": "CLOUDFLARED_PUBLIC_URL"}[key]
+                code, output = await _run_host_systemctl("is-active", unit)
+                state = output.splitlines()[0].strip() if output else ("active" if code == 0 else "unknown")
+                url = str(_env(url_key, "") or "").strip()
+                embed = create_embed(f"🔌 {key.upper()} · Connection",
+                                     f"Host service status: **{state}**",
+                                     COLORS["success"] if state == "active" else COLORS["warning"])
+                add_field(embed, "🌐 Public URL", url or f"Not configured — set {url_key} in .env.", False)
+                add_field(embed, "ℹ️ Scope",
+                          "This is a host-level systemd tunnel, not an automatically created per-VPS tunnel. "
+                          "Configure its target separately. Start/stop/restart controls are admin-only.", False)
+                await interaction.followup.send(embed=embed,
+                    view=HostTunnelControlView(interaction.user.id, key, unit), ephemeral=True)
+            button.callback = callback
+            self.add_item(button)
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.author_id:
+            await interaction.response.send_message("This connection panel belongs to another user.", ephemeral=True)
+            return False
+        return True
+
+
 class HostTunnelControlView(discord.ui.View):
     """Admin-only controls for allow-listed host tunnel services."""
     def __init__(self, author_id: int, service: str, unit: str):
@@ -8431,16 +8469,12 @@ class ManageView(PanelView):
         self.add_button(label="🔴 Live" if not self.live else "⏸️ Pause Live",
                         style=discord.ButtonStyle.success if self.live else discord.ButtonStyle.secondary,
                         emoji="📡", callback=self._toggle_live, row=(rows or 0) + 2)
-        self.add_button(label="SSHX", style=discord.ButtonStyle.secondary, emoji="🔗",
-                        callback=partial(self._tunnel_service, service="sshx"), row=(rows or 0) + 3)
-        self.add_button(label="Pinggy", style=discord.ButtonStyle.secondary, emoji="📡",
-                        callback=partial(self._tunnel_service, service="pinggy"), row=(rows or 0) + 3)
-        self.add_button(label="Cloudflared", style=discord.ButtonStyle.secondary, emoji="☁️",
-                        callback=partial(self._tunnel_service, service="cloudflared"), row=(rows or 0) + 3)
+        self.add_button(label="Connections", style=discord.ButtonStyle.secondary, emoji="🔌",
+                        callback=self._connections, row=(rows or 0) + 2)
         self.add_button(label="Refresh", style=discord.ButtonStyle.primary, emoji="🔄",
-                        callback=self._refresh_panel, row=(rows or 0) + 4)
+                        callback=self._refresh_panel, row=(rows or 0) + 3)
         self.add_button(label="Close", style=discord.ButtonStyle.danger, emoji="✖️",
-                        callback=self._close, row=(rows or 0) + 4)
+                        callback=self._close, row=(rows or 0) + 3)
 
     # ── navigation ───────────────────────────────────────────────────────────
     async def _prev_page(self, interaction: discord.Interaction) -> None:
@@ -8594,6 +8628,13 @@ class ManageView(PanelView):
                                                             vps["container_name"]))
 
     # ── host tunnel connections ───────────────────────────────────────────────
+    async def _connections(self, interaction: discord.Interaction) -> None:
+        await interaction.response.send_message(
+            embed=create_embed("🔌 Connection Services",
+                               "Choose SSHX, Pinggy, or Cloudflared to view status and the configured public URL.",
+                               COLORS["network"]),
+            view=HostTunnelMenuView(interaction.user.id), ephemeral=True)
+
     async def _tunnel_service(self, interaction: discord.Interaction, service: str) -> None:
         service = service.strip().lower()
         units = {"sshx": "sshx.service", "pinggy": "pinggy.service",
