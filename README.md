@@ -109,7 +109,7 @@ Keep the file private. It contains the Discord bot token.
 
 ```bash
 systemctl status vbot
-systemctl restart catdev
+systemctl restart vbot
 systemctl stop vbot
 systemctl start vbot
 journalctl -u vbot -f
@@ -127,7 +127,7 @@ CatDev includes an admin-only Discord service manager for a fixed allow-list of 
 
 ```text
 !services
-!systemctl status catdev
+!systemctl status vbot
 !systemctl restart vbot
 !systemctl restart sshx
 !systemctl status ssh
