@@ -1,84 +1,138 @@
-# Sanity — Discord VPS Management Bot
+# CatDev — Discord VPS Management Bot
 
-Sanity is a Discord-based VPS/LXC management bot with a companion Web SSH interface.
+CatDev is a Discord-based VPS/LXD management bot with a companion browser-based Web SSH interface.
 
 ## Features
 
-### VPS lifecycle and resources
-- Create, list, restart, suspend, unsuspend, renew, and delete VPS/LXC containers
-- Configure CPU, RAM, and disk resources
-- Expiration dates, automatic suspension, and renewal handling
-- VPS information, live statistics, processes, network details, uptime, and logs
+### VPS and container management
+- Create, list, restart, suspend, unsuspend, renew, and delete LXD containers
+- Configure CPU, memory, and disk limits
+- Expiration tracking, automatic suspension, and renewal handling
+- VPS details, live resource statistics, processes, network information, uptime, and logs
 - Assign existing containers and migrate VPS instances
 
-### Users, access, and administration
+### Users and administration
 - VPS ownership, sharing, and ownership transfer
-- Admin add/remove/list commands
-- Whitelist and permission management
-- VPS suspension records and audit logs
-- Port allocation and port management
-- Broadcast and maintenance-style administrative controls
+- Admin and owner management
+- Whitelist and permission controls
+- Suspension records and audit logs
+- Port allocation and management
+- Broadcast and maintenance controls
 
 ### Monitoring and Web SSH
-- Host uptime, system status, dashboards, charts, and resource views
+- Host status, dashboards, charts, and resource views
 - Browser-based Web SSH terminal
-- Configurable Web SSH port, session lifetime, session limits, and random PIN protection
+- Configurable Web SSH port, session lifetime, session limits, and PIN protection
 
-### Safety and operations
+### Reliability and security
 - Configurable command timeouts and rate limits
-- Container audit and database backup commands
+- Container audits and database backups
 - Role-based VPS access controls
+- Safer defaults for container isolation and Web SSH access
 
-> Feature availability depends on host setup and `.env` settings. LXD/LXC must be installed and initialized separately. Review firewall rules and Web SSH exposure before production use.
+> Feature availability depends on host configuration and the values in `.env`. LXD must be installed and initialized before container provisioning is available. Review firewall rules and do not expose Web SSH directly to the public internet without appropriate protection.
 
-## One-line installation
+## Installation
 
-On Ubuntu/Debian, run as root:
+Run the installer on a supported Ubuntu/Debian VPS as root:
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/snbla607-dot/vpsbot/main/install.sh)
 ```
 
-The installer downloads the application and starts an interactive setup wizard. You enter the Discord token, main admin ID, optional VPS role ID, VPS public IP/hostname, command prefix, storage pool, Web SSH settings, and extra owner IDs during installation. The token is hidden while typing.
+The interactive installer installs Python dependencies, downloads CatDev, asks for the Discord token and server settings, creates `/opt/catdev/.env` with private permissions, and configures the `catdev` systemd service.
 
-The wizard writes the values to `/opt/sanity/.env` with file permissions `600`, installs Python dependencies, and creates/enables the `sanity` systemd service.
+## Install and initialize LXD
 
-## What you need before installing
+CatDev uses the LXD command-line client (`lxc`) to manage containers. Install LXD on the host VPS before creating containers.
 
-1. A Discord application and bot token from the Discord Developer Portal.
-2. Your Discord user ID for the main admin.
-3. Your VPS public IP or public hostname.
-4. An initialized LXD/LXC host for container provisioning.
+### Ubuntu 22.04 / 24.04 (recommended)
 
-To copy Discord IDs, enable Developer Mode in Discord and use Copy ID. You can leave the VPS role ID blank if you want Sanity to manage/create its role.
+Run as root:
+
+```bash
+apt update
+apt install -y snapd
+snap install lxd
+```
+
+Initialize LXD:
+
+```bash
+lxd init
+```
+
+Follow the prompts to configure a storage pool and a managed bridge network. For a basic single-host setup, the default storage pool and an LXD-managed bridge are suitable starting points. Choose storage and network settings that match your VPS provider and available disk space.
+
+Verify the installation:
+
+```bash
+lxc version
+lxc storage list
+lxc network list
+lxc list
+```
+
+If you are using a non-root Linux account to administer LXD, add it to the LXD group and then sign out and back in:
+
+```bash
+usermod -aG lxd YOUR_USERNAME
+```
+
+The CatDev installer runs its system service as root by default, so no group change is needed for that service. Do not run `lxd init` again on a host that already has a working LXD configuration unless you intend to change it.
+
+### Important host notes
+
+- LXD requires kernel and nesting support from your VPS provider. Some nested-virtualization or container-based VPS plans restrict the required features.
+- Ensure the host has enough disk space and memory for the containers you plan to create.
+- Do not expose the LXD Unix socket or remote API publicly.
+- CatDev's configured storage pool name must match an existing pool. The default expected name is `default`; change `DEFAULT_STORAGE_POOL` in `/opt/catdev/.env` if yours differs.
+
+## Configuration
+
+The installer writes settings to:
+
+```text
+/opt/catdev/.env
+```
+
+To edit settings:
+
+```bash
+nano /opt/catdev/.env
+systemctl restart catdev
+```
+
+Keep the file private. It contains the Discord bot token.
 
 ## Service management
 
 ```bash
-systemctl status sanity
-systemctl restart sanity
-systemctl stop sanity
-journalctl -u sanity -f
+systemctl status catdev
+systemctl restart catdev
+systemctl stop catdev
+systemctl start catdev
+journalctl -u catdev -f
 ```
 
-Configuration is stored at `/opt/sanity/.env`. To change settings later:
+To inspect recent errors:
 
 ```bash
-nano /opt/sanity/.env
-systemctl restart sanity
+journalctl -u catdev -n 100 --no-pager
 ```
 
 ## Repository files
 
 - `bot.py` — Discord bot application
 - `webssh.html` — Web SSH frontend
-- `.env.example` — safe configuration template; no live secrets
-- `install.sh` — interactive one-line installer
+- `.env.example` — example configuration template
+- `install.sh` — interactive installer
 - `README.md` — documentation
 
 ## Security
 
-- Never commit `.env`, real Discord tokens, private keys, or passwords to a public repository.
-- If a token was ever exposed publicly, revoke it in the Discord Developer Portal and generate a replacement.
-- Keep `/opt/sanity/.env` private (`600`).
-- Keep Web SSH behind appropriate firewall rules or a trusted reverse proxy.
+- Never commit `.env`, Discord tokens, private keys, or passwords.
+- If a token is exposed, revoke it in the Discord Developer Portal and generate a new one.
+- Keep `/opt/catdev/.env` private (`600` permissions).
+- Protect Web SSH with a trusted reverse proxy, firewall, and HTTPS.
+- Keep the host and LXD packages updated.
