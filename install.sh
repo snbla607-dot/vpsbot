@@ -4,10 +4,10 @@
 
 set -Eeuo pipefail
 
-APP_NAME="Sanity"
+APP_NAME="CatDev"
 REPO_URL="https://github.com/snbla607-dot/vpsbot.git"
-INSTALL_DIR="/opt/sanity"
-SERVICE_NAME="sanity"
+INSTALL_DIR="/opt/catdev"
+SERVICE_NAME="catdev"
 
 # ─────────────── COLORS ───────────────
 RED='\033[0;31m'
@@ -151,19 +151,19 @@ echo -e "${GREEN}  ✔ System dependencies installed${NC}"
 watermark
 
 # ─────────────── STEP 2: REPOSITORY ───────────────
-section "2/7" "Downloading Sanity Repository"
+section "2/7" "Downloading CatDev Repository"
 
 if [[ -d "$INSTALL_DIR/.git" ]]; then
-    echo -e "${YELLOW}  ⚠ Existing Sanity installation found. Updating files...${NC}"
+    echo -e "${YELLOW}  ⚠ Existing CatDev installation found. Updating files...${NC}"
     (git -C "$INSTALL_DIR" fetch --depth 1 origin main >/dev/null 2>&1 &&
      git -C "$INSTALL_DIR" reset --hard origin/main >/dev/null 2>&1) &
-    spinner "$!" "Updating Sanity from GitHub"
+    spinner "$!" "Updating CatDev from GitHub"
 else
     if [[ -e "$INSTALL_DIR" ]]; then
         mv "$INSTALL_DIR" "${INSTALL_DIR}.backup.$(date +%Y%m%d%H%M%S)"
     fi
     (git clone --depth 1 "$REPO_URL" "$INSTALL_DIR" >/dev/null 2>&1) &
-    spinner "$!" "Cloning Sanity repository"
+    spinner "$!" "Cloning CatDev repository"
 fi
 
 [[ -f "$INSTALL_DIR/bot.py" ]] || fail "bot.py was not found in the repository."
@@ -186,13 +186,13 @@ spinner "$!" "Preparing isolated Python environment"
 ("$INSTALL_DIR/venv/bin/pip" install --quiet \
     discord.py python-dotenv PyNaCl argon2-cffi cryptography \
     paramiko Flask flask-cors psutil aiohttp requests >/dev/null 2>&1) &
-spinner "$!" "Installing Sanity Python packages"
+spinner "$!" "Installing CatDev Python packages"
 
 echo -e "${GREEN}  ✔ Python environment ready${NC}"
 watermark
 
 # ─────────────── STEP 4: CONFIGURATION WIZARD ───────────────
-section "4/7" "Configuring Sanity Environment"
+section "4/7" "Configuring CatDev Environment"
 
 echo -e "${CYAN}  ┌────────────────────────────────────────────────────────┐${NC}"
 echo -e "${CYAN}  │${NC}  ${WHITE}${BOLD}SANITY CONFIGURATION WIZARD${NC}                         ${CYAN}│${NC}"
@@ -205,7 +205,7 @@ echo
 echo -e "${MAGENTA}${BOLD}  ╭─── DISCORD CONFIGURATION ───╮${NC}"
 watermark
 prompt_secret "DISCORD_TOKEN" "Discord bot token (input is hidden)"
-BOT_NAME="Sanity"
+BOT_NAME="CatDev"
 prompt_value "PREFIX" "Bot command prefix" "!"
 AUTO_IP="$(curl -4 -fsS --max-time 5 https://api.ipify.org 2>/dev/null || true)"
 AUTO_IP="${AUTO_IP:-127.0.0.1}"
@@ -229,8 +229,8 @@ prompt_value "DEFAULT_STORAGE_POOL" "Existing LXD storage pool name" "default"
 # Metadata
 echo -e "${MAGENTA}${BOLD}  ╭─── BOT INFORMATION ───╮${NC}"
 watermark
-prompt_value "BOT_VERSION" "Version label" "Sanity"
-prompt_value "BOT_DEVELOPER" "Developer/team label" "Sanity"
+prompt_value "BOT_VERSION" "Version label" "CatDev"
+prompt_value "BOT_DEVELOPER" "Developer/team label" "CatDev"
 prompt_value "BOT_THUMBNAIL_URL" "Embed thumbnail URL (optional)" ""
 prompt_value "BOT_ICON_URL" "Embed icon URL (optional)" ""
 
@@ -365,13 +365,13 @@ PY
 unset DISCORD_TOKEN
 
 echo
-echo -e "${GREEN}${BOLD}  ✔ Sanity .env configuration saved${NC}"
+echo -e "${GREEN}${BOLD}  ✔ CatDev .env configuration saved${NC}"
 echo -e "${CYAN}  ℹ Secrets are hidden and .env permissions are set to 600.${NC}"
 watermark
 echo
 
 # ─────────────── STEP 5: CHECK APPLICATION ───────────────
-section "5/7" "Checking Sanity Application"
+section "5/7" "Checking CatDev Application"
 
 "$INSTALL_DIR/venv/bin/python" -m py_compile "$INSTALL_DIR/bot.py" \
     || fail "Python syntax check failed. See the error above."
@@ -381,11 +381,11 @@ echo -e "${GREEN}  ✔ webssh.html found${NC}"
 watermark
 
 # ─────────────── STEP 6: CREATE SERVICE ───────────────
-section "6/7" "Creating Sanity System Service"
+section "6/7" "Creating CatDev System Service"
 
 cat > "/etc/systemd/system/${SERVICE_NAME}.service" <<EOF
 [Unit]
-Description=Sanity VPS Management Bot
+Description=CatDev VPS Management Bot
 Wants=network-online.target
 After=network-online.target
 
@@ -407,25 +407,25 @@ echo -e "${GREEN}  ✔ ${SERVICE_NAME}.service created${NC}"
 watermark
 
 # ─────────────── STEP 7: ENABLE & START ───────────────
-section "7/7" "Starting Sanity Service"
+section "7/7" "Starting CatDev Service"
 
 (systemctl daemon-reload >/dev/null 2>&1) &
 spinner "$!" "Reloading systemd"
 
 (systemctl enable "$SERVICE_NAME" >/dev/null 2>&1) &
-spinner "$!" "Enabling Sanity auto-start"
+spinner "$!" "Enabling CatDev auto-start"
 
 (systemctl restart "$SERVICE_NAME" >/dev/null 2>&1) &
-spinner "$!" "Starting Sanity bot"
+spinner "$!" "Starting CatDev bot"
 
 sleep 3
 if systemctl is-active --quiet "$SERVICE_NAME"; then
     STATUS="${GREEN}${BOLD}RUNNING${NC}"
-    echo -e "${GREEN}${BOLD}  ✔ Sanity service is RUNNING${NC}"
+    echo -e "${GREEN}${BOLD}  ✔ CatDev service is RUNNING${NC}"
 else
     STATUS="${RED}${BOLD}FAILED${NC}"
-    echo -e "${RED}${BOLD}  ✖ Sanity service did not start successfully${NC}"
-    echo -e "${YELLOW}  → Check: journalctl -u sanity -n 100 --no-pager${NC}"
+    echo -e "${RED}${BOLD}  ✖ CatDev service did not start successfully${NC}"
+    echo -e "${YELLOW}  → Check: journalctl -u catdev -n 100 --no-pager${NC}"
 fi
 
 if ! command -v lxc >/dev/null 2>&1; then
@@ -457,14 +457,14 @@ watermark
 echo
 echo -e "${YELLOW}${BOLD}  USEFUL COMMANDS${NC}"
 watermark
-echo -e "     ${CYAN}systemctl status sanity${NC}       ${DIM}→ Check status${NC}"
-echo -e "     ${CYAN}systemctl restart sanity${NC}      ${DIM}→ Restart bot${NC}"
-echo -e "     ${CYAN}systemctl stop sanity${NC}         ${DIM}→ Stop bot${NC}"
-echo -e "     ${CYAN}journalctl -u sanity -f${NC}       ${DIM}→ Live logs${NC}"
-echo -e "     ${CYAN}nano /opt/sanity/.env${NC}         ${DIM}→ Edit configuration${NC}"
+echo -e "     ${CYAN}systemctl status catdev${NC}       ${DIM}→ Check status${NC}"
+echo -e "     ${CYAN}systemctl restart catdev${NC}      ${DIM}→ Restart bot${NC}"
+echo -e "     ${CYAN}systemctl stop catdev${NC}         ${DIM}→ Stop bot${NC}"
+echo -e "     ${CYAN}journalctl -u catdev -f${NC}       ${DIM}→ Live logs${NC}"
+echo -e "     ${CYAN}nano /opt/catdev/.env${NC}         ${DIM}→ Edit configuration${NC}"
 echo
 watermark
 echo
-echo -e "${MAGENTA}${BOLD}                 Thanks for using Sanity.${NC}"
+echo -e "${MAGENTA}${BOLD}                 Thanks for using CatDev.${NC}"
 watermark
 echo
