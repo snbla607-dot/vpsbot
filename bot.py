@@ -8457,7 +8457,7 @@ class ManageView(PanelView):
                         callback=self._console, row=(rows or 0) + 1)
         self.add_button(label="Password", style=discord.ButtonStyle.secondary, emoji="🔑",
                         callback=self._password, row=(rows or 0) + 1)
-        self.add_button(label="Web SSH", style=discord.ButtonStyle.secondary, emoji="🌐",
+        self.add_button(label="SSH", style=discord.ButtonStyle.secondary, emoji="🌐",
                         callback=self._webssh, row=(rows or 0) + 1)
         self.add_button(label="Ports", style=discord.ButtonStyle.secondary, emoji="🔌",
                         callback=self._ports, row=(rows or 0) + 2)
