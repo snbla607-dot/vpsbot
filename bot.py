@@ -3722,51 +3722,35 @@ ${c1}########################################
 
 async def apply_neofetch_specs(container_name: str, node_id: int,
                                 ram_gb: int, cpu: int, disk_gb: int) -> None:
-    # Writes plan file + Z logo + neofetch config + wrapper inside a RUNNING container. Never starts a stopped one.
+    """Keep the distribution's stock Neofetch appearance.
+
+    Older versions installed a /usr/local/bin wrapper and a custom ZenXCloud
+    config. Remove those overrides so /usr/bin/neofetch uses its default config.
+    """
     try:
         st = str(await container_state(container_name, node_id) or "").lower()
     except Exception:
         st = ""
     if st != "running":
-        logger.info("Neofetch plan not applied to %s (state=%s)", container_name, st or "unknown")
+        logger.info("Neofetch defaults not restored for %s (state=%s)", container_name, st or "unknown")
         return
-    cpu_t = f"{int(cpu)} vCPU" if cpu else "Unlimited"
-    ram_t = f"{int(ram_gb)} GB" if ram_gb else "Unlimited"
-    disk_t = f"{int(disk_gb)} GB" if disk_gb else "Shared pool"
-    conf = (
-        "source /etc/zenxcloud/plan.conf\n"
-        "image_backend=\"ascii\"\n"
-        "image_source=\"/etc/zenxcloud/logo.txt\"\n"
-        "ascii_colors=(6 6 6 6 6 6)\n"
-        "print_info() {\n"
-        "  info title\n  info underline\n"
-        "  get_distro\n  prin \"OS\" \"Zen($distro)\"\n"
-        "  prin \"Host\" \"ZenXCloud Virtual Server\"\n"
-        "  info \"Kernel\" kernel\n  info \"Uptime\" uptime\n"
-        "  info \"Packages\" packages\n  info \"Shell\" shell\n"
-        "  prin \"CPU\" \"$ZX_CPU\"\n  prin \"RAM\" \"$ZX_RAM\"\n  prin \"Disk\" \"$ZX_DISK\"\n"
-        "  prin \"Plan\" \"ZenXCloud VPS\"\n  info cols\n}\n"
-    )
+
     command = (
-        "export DEBIAN_FRONTEND=noninteractive; "
-        "if [ ! -x /usr/bin/neofetch ]; then apt-get update -qq && apt-get install -y -qq neofetch || exit 1; fi; "
-        "mkdir -p /etc/zenxcloud /usr/local/bin; "
-        "cat > /etc/zenxcloud/plan.conf <<'ZXP'\n"
-        f'ZX_CPU="{cpu_t}"\nZX_RAM="{ram_t}"\nZX_DISK="{disk_t}"\n'
-        "ZXP\n"
-        "cat > /etc/zenxcloud/neofetch.conf <<'ZXC'\n" + conf + "ZXC\n"
-        "cat > /etc/zenxcloud/logo.txt <<'ZXL'\n" + ZENX_LOGO + "ZXL\n"
-        "cat > /usr/local/bin/neofetch <<'ZXW'\n"
-        "#!/bin/bash\nexec /usr/bin/neofetch --config /etc/zenxcloud/neofetch.conf \"$@\"\n"
-        "ZXW\n"
-        "chmod 755 /usr/local/bin/neofetch"
+        "rm -f /usr/local/bin/neofetch "
+        "/etc/zenxcloud/neofetch.conf "
+        "/etc/zenxcloud/logo.txt "
+        "/etc/zenxcloud/plan.conf; "
+        "rmdir /etc/zenxcloud 2>/dev/null || true; "
+        "if [ ! -x /usr/bin/neofetch ]; then "
+        "apt-get update -qq && apt-get install -y -qq neofetch; "
+        "fi"
     )
     try:
         await run_lxc_argv(container_name, [
             "exec", container_name, "--", "bash", "-lc", command
         ], timeout=300, node_id=node_id)
     except Exception as exc:
-        logger.warning("Could not configure Neofetch for %s: %s", container_name, exc)
+        logger.warning("Could not restore default Neofetch for %s: %s", container_name, exc)
 
 
 async def provision_container(container_name: str, os_version: str, node_id: int, *,
