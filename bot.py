@@ -8172,8 +8172,10 @@ class ShareModal(discord.ui.Modal, title="Share access"):
 
 
 def _build_vps_tunnel_script(provider: str, action: str) -> str:
-    if provider not in ("sshx", "pinggy") or action not in ("start", "stop", "status"):
+    if provider not in ("sshx", "pinggy") or action not in ("start", "stop", "status", "restart"):
         raise ValueError("Unsupported tunnel operation")
+    if action == "restart":
+        return _build_vps_tunnel_script(provider, "stop") + "\n" + _build_vps_tunnel_script(provider, "start")
     common = """
 set -eu
 DIR=/run/catdev-tunnels
@@ -8181,11 +8183,16 @@ mkdir -p "$DIR"
 chmod 700 "$DIR"
 PID="$DIR/PROVIDER.pid"
 LOG="$DIR/PROVIDER.log"
-""".replace("PROVIDER", provider)
+URL_PATTERN='URLPATTERN'
+""".replace("PROVIDER", provider).replace("URLPATTERN", "https://sshx\\.io/s/[^[:space:]]+" if provider == "sshx" else "tcp://[A-Za-z0-9.-]+:[0-9]+")
     if action == "status":
         body = """
 if [ -s "$PID" ] && kill -0 "$(cat "$PID")" 2>/dev/null; then echo "STATE=active"; else echo "STATE=inactive"; fi
-[ ! -f "$LOG" ] || tail -n 30 "$LOG"
+if [ -f "$LOG" ]; then
+ URL="$(grep -Eo "$URL_PATTERN" "$LOG" 2>/dev/null | head -n 1 || true)"
+ [ -z "$URL" ] || echo "URL=$URL"
+ tail -n 30 "$LOG"
+fi
 """
     elif action == "stop":
         body = """
@@ -8199,7 +8206,13 @@ echo "STATE=stopped"
 """
     elif provider == "sshx":
         body = """
-if [ -s "$PID" ] && kill -0 "$(cat "$PID")" 2>/dev/null; then echo "STATE=active"; tail -n 30 "$LOG" 2>/dev/null || true; exit 0; fi
+if [ -s "$PID" ] && kill -0 "$(cat "$PID")" 2>/dev/null; then
+ echo "STATE=active"
+ URL="$(grep -Eo "$URL_PATTERN" "$LOG" 2>/dev/null | head -n 1 || true)"
+ [ -z "$URL" ] || echo "URL=$URL"
+ tail -n 30 "$LOG" 2>/dev/null || true
+ exit 0
+fi
 rm -f "$PID"
 if ! command -v sshx >/dev/null 2>&1; then
  command -v curl >/dev/null 2>&1 || { echo "ERROR=Install curl in this VPS first."; exit 2; }
@@ -8213,7 +8226,7 @@ echo $! >"$PID"
 i=0
 while [ "$i" -lt 15 ]; do
  if ! kill -0 "$(cat "$PID")" 2>/dev/null; then echo "ERROR=SSHX exited early."; tail -n 20 "$LOG" 2>/dev/null || true; rm -f "$PID"; exit 3; fi
- URL="$(grep -Eo 'https://sshx\.io/s/[^[:space:]]+' "$LOG" 2>/dev/null | head -n 1 || true)"
+ URL="$(grep -Eo "$URL_PATTERN" "$LOG" 2>/dev/null | head -n 1 || true)"
  if [ -n "$URL" ]; then echo "STATE=active"; echo "URL=$URL"; exit 0; fi
  sleep 1; i=$((i + 1))
 done
@@ -8232,7 +8245,7 @@ echo $! >"$PID"
 i=0
 while [ "$i" -lt 15 ]; do
  if ! kill -0 "$(cat "$PID")" 2>/dev/null; then echo "ERROR=Pinggy SSH process exited early."; tail -n 20 "$LOG" 2>/dev/null || true; rm -f "$PID"; exit 3; fi
- URL="$(grep -Eo 'tcp://[A-Za-z0-9.-]+:[0-9]+' "$LOG" 2>/dev/null | head -n 1 || true)"
+ URL="$(grep -Eo "$URL_PATTERN" "$LOG" 2>/dev/null | head -n 1 || true)"
  if [ -n "$URL" ]; then echo "STATE=active"; echo "URL=$URL"; exit 0; fi
  sleep 1; i=$((i + 1))
 done
@@ -8267,6 +8280,7 @@ class VpsTunnelControlView(discord.ui.View):
         self.provider = provider
         for action, style in (("start", discord.ButtonStyle.success),
                               ("stop", discord.ButtonStyle.danger),
+                              ("restart", discord.ButtonStyle.primary),
                               ("status", discord.ButtonStyle.secondary)):
             button = discord.ui.Button(label=action.title(), style=style)
             async def callback(interaction: discord.Interaction, op: str = action) -> None:
