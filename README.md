@@ -121,26 +121,31 @@ To inspect recent errors:
 journalctl -u vbot -n 100 --no-pager
 ```
 
-## Host systemd service manager
+## Per-VPS SSHX and Pinggy tunnels
 
-CatDev includes an admin-only Discord service manager for a fixed allow-list of host services. The bot runs as `vbot.service`; the manager does not execute arbitrary shell commands or accept arbitrary unit names.
+Open `!manage`, choose a running VPS, then press **SSHX** or **Pinggy**. Each tunnel is started inside that selected LXC container, not on the host. The controls provide **Start**, **Stop**, and **Status**; a fresh public address is generated when a tunnel starts. Tunnel process IDs and logs are stored under `/run/catdev-tunnels` inside that guest.
 
-```text
-!services
-!systemctl status vbot
-!systemctl restart vbot
-!systemctl restart sshx
-!systemctl status ssh
-!systemctl restart pinggy
-!systemctl restart cloudflared
-!systemctl status nginx
+- **SSHX:** CatDev installs the SSHX client inside the selected guest when needed and starts a shared browser terminal. Anyone with the generated link can access that terminal, so share it only with trusted people and stop it when finished.
+- **Pinggy:** forwards only the guest's SSH port 22. The guest must already have an SSH server listening on port 22 and an SSH login method configured. CatDev does not enable root password login or weaken SSH authentication. Pinggy's free TCP endpoint may change each time the tunnel is restarted and may have provider time limits.
+
+### Requirements inside existing running VPS containers
+
+For SSHX, the selected guest needs outbound internet access and `curl`; CatDev attempts to install the SSHX client automatically.
+
+For Pinggy on Ubuntu/Debian guests, install and start the SSH server inside each VPS that needs Pinggy:
+
+```bash
+apt update
+apt install -y openssh-server
+mkdir -p /run/sshd
+ssh-keygen -A
+(service ssh start || service sshd start)
+ss -lntp | grep ':22'
 ```
 
-Supported service aliases: `vbot`, `ssh`, `sshd`, `sshx`, `pinggy`, `cloudflared`, `nginx`, `fail2ban`, `docker`, `lxd`, and `wings`.
+Keep your existing SSH authentication secure. Do not enable password-based root login just to make the tunnel work. Use an SSH account and authentication method already configured for that VPS.
 
-Supported actions: `start`, `stop`, `restart`, `reload`, `status`, `enable`, `disable`, `is-active`, and `is-enabled`. SSH and LXD are protected from stop/disable operations through Discord to reduce the risk of losing host access or interrupting the container fleet. The service unit must already exist on the host; CatDev does not install SSHX, Pinggy, or Cloudflared automatically. The `!manage` GUI includes a **Connections** panel for SSHX, Pinggy, and Cloudflared status and configured public URLs. Set `SSHX_PUBLIC_URL`, `PINGGY_PUBLIC_URL`, and `CLOUDFLARED_PUBLIC_URL` in `/opt/catdev/.env` to display URLs. Start/stop/restart buttons are admin-only. These are host-level tunnel services and must be configured to target the intended VPS before use. The existing **Web SSH** button provides browser-based SSH access to the selected VPS.
-
-Commands are restricted to configured service names and require a CatDev administrator. For direct host access, use `systemctl` and `journalctl` over SSH.
+The bot service remains `vbot.service`; these per-VPS tunnel processes run inside guest containers and do not require host-level `sshx.service`, `pinggy.service`, or Cloudflared units. No public URL environment variables are required.
 
 ## Repository files
 
