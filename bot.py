@@ -8171,72 +8171,134 @@ class ShareModal(discord.ui.Modal, title="Share access"):
         await self.view_ref.refresh_view(interaction, vps)
 
 
-class HostTunnelMenuView(discord.ui.View):
-    """Connection-service picker for the VPS manage GUI."""
-    def __init__(self, author_id: int):
+def _build_vps_tunnel_script(provider: str, action: str) -> str:
+    if provider not in ("sshx", "pinggy") or action not in ("start", "stop", "status"):
+        raise ValueError("Unsupported tunnel operation")
+    common = """
+set -eu
+DIR=/run/catdev-tunnels
+mkdir -p "$DIR"
+chmod 700 "$DIR"
+PID="$DIR/PROVIDER.pid"
+LOG="$DIR/PROVIDER.log"
+""".replace("PROVIDER", provider)
+    if action == "status":
+        body = """
+if [ -s "$PID" ] && kill -0 "$(cat "$PID")" 2>/dev/null; then echo "STATE=active"; else echo "STATE=inactive"; fi
+[ ! -f "$LOG" ] || tail -n 30 "$LOG"
+"""
+    elif action == "stop":
+        body = """
+if [ -s "$PID" ]; then
+ P="$(cat "$PID" 2>/dev/null || true)"
+ case "$P" in ''|*[!0-9]*) P="" ;; esac
+ if [ -n "$P" ] && kill -0 "$P" 2>/dev/null; then kill -TERM "$P" 2>/dev/null || true; sleep 1; kill -KILL "$P" 2>/dev/null || true; fi
+ rm -f "$PID"
+fi
+echo "STATE=stopped"
+"""
+    elif provider == "sshx":
+        body = """
+if [ -s "$PID" ] && kill -0 "$(cat "$PID")" 2>/dev/null; then echo "STATE=active"; tail -n 30 "$LOG" 2>/dev/null || true; exit 0; fi
+rm -f "$PID"
+if ! command -v sshx >/dev/null 2>&1; then
+ command -v curl >/dev/null 2>&1 || { echo "ERROR=Install curl in this VPS first."; exit 2; }
+ curl -sSf https://sshx.io/get | sh
+fi
+BIN="$(command -v sshx 2>/dev/null || true)"
+for C in /root/.local/bin/sshx /usr/local/bin/sshx /root/.cargo/bin/sshx; do if [ -x "$C" ]; then BIN="$C"; break; fi; done
+[ -n "$BIN" ] && [ -x "$BIN" ] || { echo "ERROR=SSHX binary was not found after installation."; exit 2; }
+nohup "$BIN" -q >"$LOG" 2>&1 </dev/null &
+echo $! >"$PID"
+i=0
+while [ "$i" -lt 15 ]; do
+ if ! kill -0 "$(cat "$PID")" 2>/dev/null; then echo "ERROR=SSHX exited early."; tail -n 20 "$LOG" 2>/dev/null || true; rm -f "$PID"; exit 3; fi
+ URL="$(grep -Eo 'https://sshx\.io/s/[^[:space:]]+' "$LOG" 2>/dev/null | head -n 1 || true)"
+ if [ -n "$URL" ]; then echo "STATE=active"; echo "URL=$URL"; exit 0; fi
+ sleep 1; i=$((i + 1))
+done
+echo "STATE=starting"; tail -n 20 "$LOG" 2>/dev/null || true
+"""
+    else:
+        body = """
+if [ -s "$PID" ] && kill -0 "$(cat "$PID")" 2>/dev/null; then echo "STATE=active"; tail -n 30 "$LOG" 2>/dev/null || true; exit 0; fi
+rm -f "$PID"
+command -v ssh >/dev/null 2>&1 || { echo "ERROR=OpenSSH client is missing; install openssh-client."; exit 2; }
+if ! awk '$2 ~ /:0016$/ && $4 == "0A" { found=1 } END { exit !found }' /proc/net/tcp /proc/net/tcp6 2>/dev/null; then
+ echo "ERROR=SSH server is not listening on port 22. Install/start openssh-server inside this VPS first."; exit 2
+fi
+nohup ssh -T -N -p 443 -o StrictHostKeyChecking=accept-new -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ExitOnForwardFailure=yes -R0:127.0.0.1:22 tcp@free.pinggy.io >"$LOG" 2>&1 </dev/null &
+echo $! >"$PID"
+i=0
+while [ "$i" -lt 15 ]; do
+ if ! kill -0 "$(cat "$PID")" 2>/dev/null; then echo "ERROR=Pinggy SSH process exited early."; tail -n 20 "$LOG" 2>/dev/null || true; rm -f "$PID"; exit 3; fi
+ URL="$(grep -Eo 'tcp://[A-Za-z0-9.-]+:[0-9]+' "$LOG" 2>/dev/null | head -n 1 || true)"
+ if [ -n "$URL" ]; then echo "STATE=active"; echo "URL=$URL"; exit 0; fi
+ sleep 1; i=$((i + 1))
+done
+echo "STATE=starting"; tail -n 20 "$LOG" 2>/dev/null || true
+"""
+    return common + body
+
+
+async def run_vps_tunnel(vps: Dict[str, Any], provider: str, action: str) -> Tuple[str, str, str]:
+    container = str(vps.get("container_name") or "")
+    valid, reason = validate_container_name(container)
+    if not valid:
+        raise RuntimeError(reason)
+    if str(vps.get("status", "")).lower() != "running":
+        raise RuntimeError("Start this VPS first. Tunnels run inside the selected running container.")
+    output = await container_shell(container, _build_vps_tunnel_script(provider, action),
+                                   timeout=45, node_id=int(vps.get("node_id") or 1))
+    state = re.search(r"^STATE=(.+)$", output, re.MULTILINE)
+    url = re.search(r"^URL=(.+)$", output, re.MULTILINE)
+    error = re.search(r"^ERROR=(.+)$", output, re.MULTILINE)
+    if error:
+        raise RuntimeError(error.group(1).strip())
+    return (state.group(1).strip() if state else "unknown",
+            url.group(1).strip() if url else "", output[-1600:])
+
+
+class VpsTunnelControlView(discord.ui.View):
+    def __init__(self, author_id: int, vps: Dict[str, Any], provider: str):
         super().__init__(timeout=180)
         self.author_id = int(author_id)
-        for service, emoji in (("sshx", "🔗"), ("pinggy", "📡"), ("cloudflared", "☁️")):
-            button = discord.ui.Button(label=service.title(), emoji=emoji,
-                                       style=discord.ButtonStyle.secondary)
-            async def callback(interaction: discord.Interaction, key: str = service) -> None:
-                if interaction.user.id != self.author_id:
-                    await interaction.response.send_message("This connection panel belongs to another user.", ephemeral=True)
-                    return
-                await safe_defer(interaction, ephemeral=True)
-                unit = key + ".service"
-                url_key = {"sshx": "SSHX_PUBLIC_URL", "pinggy": "PINGGY_PUBLIC_URL",
-                           "cloudflared": "CLOUDFLARED_PUBLIC_URL"}[key]
-                code, output = await _run_host_systemctl("is-active", unit)
-                state = output.splitlines()[0].strip() if output else ("active" if code == 0 else "unknown")
-                url = str(_env(url_key, "") or "").strip()
-                embed = create_embed(f"🔌 {key.upper()} · Connection",
-                                     f"Host service status: **{state}**",
-                                     COLORS["success"] if state == "active" else COLORS["warning"])
-                add_field(embed, "🌐 Public URL", url or f"Not configured — set {url_key} in .env.", False)
-                add_field(embed, "ℹ️ Scope",
-                          "This is a host-level systemd tunnel, not an automatically created per-VPS tunnel. "
-                          "Configure its target separately. Start/stop/restart controls are admin-only.", False)
-                await interaction.followup.send(embed=embed,
-                    view=HostTunnelControlView(interaction.user.id, key, unit), ephemeral=True)
-            button.callback = callback
-            self.add_item(button)
-
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if interaction.user.id != self.author_id:
-            await interaction.response.send_message("This connection panel belongs to another user.", ephemeral=True)
-            return False
-        return True
-
-
-class HostTunnelControlView(discord.ui.View):
-    """Admin-only controls for allow-listed host tunnel services."""
-    def __init__(self, author_id: int, service: str, unit: str):
-        super().__init__(timeout=180)
-        self.author_id = int(author_id)
-        self.service = service
-        self.unit = unit
+        self.vps = dict(vps)
+        self.provider = provider
         for action, style in (("start", discord.ButtonStyle.success),
-                              ("stop", discord.ButtonStyle.secondary),
-                              ("restart", discord.ButtonStyle.primary),
+                              ("stop", discord.ButtonStyle.danger),
                               ("status", discord.ButtonStyle.secondary)):
             button = discord.ui.Button(label=action.title(), style=style)
             async def callback(interaction: discord.Interaction, op: str = action) -> None:
-                if not is_admin_id(interaction.user.id):
-                    await interaction.response.send_message("⛔ Host tunnel controls are admin-only.", ephemeral=True)
+                if interaction.user.id != self.author_id:
+                    await interaction.response.send_message("This tunnel panel belongs to another user.", ephemeral=True)
                     return
                 await safe_defer(interaction, ephemeral=True)
-                code, output = await _run_host_systemctl(op, self.unit)
-                colour = COLORS["success"] if code == 0 else COLORS["warning"]
-                embed = create_embed(f"⚙️ {self.service.upper()} · {op}",
-                                     f"Exit code: {code}\n{output[:2500]}", colour)
-                await interaction.followup.send(embed=embed, ephemeral=True)
+                try:
+                    state, url, output = await run_vps_tunnel(self.vps, self.provider, op)
+                    embed = create_embed(f"{self.provider.upper()} · {self.vps['container_name']}",
+                                         f"Tunnel state: **{state}**",
+                                         COLORS["success"] if state == "active" else COLORS["warning"],
+                                         thumbnail=False)
+                    if url:
+                        add_field(embed, "Connection URL", url, False)
+                    if self.provider == "sshx":
+                        add_field(embed, "Access warning", "Anyone with this link can access the shared terminal. Treat it like a password and stop the tunnel when finished.", False)
+                    else:
+                        add_field(embed, "SSH access", "Use the TCP host and port with this VPS's existing SSH username and authentication. Login settings are not changed.", False)
+                    if op == "start" and state == "starting":
+                        add_field(embed, "Startup log", safe_code_block(output[-800:]), False)
+                    await interaction.followup.send(embed=embed, ephemeral=True)
+                    audit(f"vps_{self.provider}_{op}", interaction.user.id,
+                          target=self.vps["container_name"], detail=f"state={state}")
+                except Exception as exc:
+                    await interaction.followup.send(embed=error_embed("Tunnel operation failed", user_error_text(exc, 900)), ephemeral=True)
             button.callback = callback
             self.add_item(button)
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.author_id:
-            await interaction.response.send_message("This connection panel belongs to another user.", ephemeral=True)
+            await interaction.response.send_message("This tunnel panel belongs to another user.", ephemeral=True)
             return False
         return True
 
@@ -8444,17 +8506,18 @@ class ManageView(PanelView):
         self.add_button(label="SSH", style=discord.ButtonStyle.secondary, emoji="🌐",
                         callback=self._webssh, row=(rows or 0) + 1)
         self.add_button(label="Ports", style=discord.ButtonStyle.secondary, emoji="🔌",
-                        callback=self._ports, row=(rows or 0) + 2)
+                        callback=self._ports, row=(rows or 0) + 1)
         self.add_button(label="Share", style=discord.ButtonStyle.secondary, emoji="👥",
                         callback=self._share, row=(rows or 0) + 2)
         self.add_button(label="Advanced", style=discord.ButtonStyle.secondary, emoji="⚙️",
                         callback=self._advanced, row=(rows or 0) + 2)
-        # v10: keep the card updating by itself
         self.add_button(label="🔴 Live" if not self.live else "⏸️ Pause Live",
-                        style=discord.ButtonStyle.success if self.live else discord.ButtonStyle.secondary,
+                        style=discord.ButtonStyle.success if not self.live else discord.ButtonStyle.secondary,
                         emoji="📡", callback=self._toggle_live, row=(rows or 0) + 2)
-        self.add_button(label="Connections", style=discord.ButtonStyle.secondary, emoji="🔌",
-                        callback=self._connections, row=(rows or 0) + 2)
+        self.add_button(label="SSHX", style=discord.ButtonStyle.secondary, emoji="🔗",
+                        callback=self._sshx, row=(rows or 0) + 2)
+        self.add_button(label="Pinggy", style=discord.ButtonStyle.secondary, emoji="🌐",
+                        callback=self._pinggy, row=(rows or 0) + 2)
         self.add_button(label="Refresh", style=discord.ButtonStyle.primary, emoji="🔄",
                         callback=self._refresh_panel, row=(rows or 0) + 3)
         self.add_button(label="Close", style=discord.ButtonStyle.danger, emoji="✖️",
@@ -8611,42 +8674,25 @@ class ManageView(PanelView):
                                         view=WebSSHLinkView(interaction.user.id, token,
                                                             vps["container_name"]))
 
-    # ── host tunnel connections ───────────────────────────────────────────────
-    async def _connections(self, interaction: discord.Interaction) -> None:
-        await interaction.response.send_message(
-            embed=create_embed("🔌 Connection Services",
-                               "Choose SSHX, Pinggy, or Cloudflared to view status and the configured public URL.",
-                               COLORS["network"]),
-            view=HostTunnelMenuView(interaction.user.id), ephemeral=True)
-
-    async def _tunnel_service(self, interaction: discord.Interaction, service: str) -> None:
-        service = service.strip().lower()
-        units = {"sshx": "sshx.service", "pinggy": "pinggy.service",
-                 "cloudflared": "cloudflared.service"}
-        url_keys = {"sshx": "SSHX_PUBLIC_URL", "pinggy": "PINGGY_PUBLIC_URL",
-                    "cloudflared": "CLOUDFLARED_PUBLIC_URL"}
-        unit = units.get(service)
-        if not unit:
-            await interaction.response.send_message("Unknown connection service.", ephemeral=True)
+    # ── per-container tunnel connections ─────────────────────────────────────
+    async def _open_tunnel_panel(self, interaction: discord.Interaction, provider: str) -> None:
+        vps = dict(self.vps)
+        if str(vps.get("status", "")).lower() != "running":
+            await interaction.response.send_message(
+                embed=warning_embed("VPS is stopped", "Start this VPS before creating a tunnel."),
+                ephemeral=True)
             return
-        await safe_defer(interaction, ephemeral=True)
-        code, output = await _run_host_systemctl("is-active", unit)
-        state = output.splitlines()[0].strip() if output else ("active" if code == 0 else "unknown")
-        public_url = str(_env(url_keys[service], "") or "").strip()
-        embed = create_embed(f"🔌 {service.upper()} · Connection",
-                             f"Host tunnel service status: **{state}**",
-                             COLORS["success"] if state == "active" else COLORS["warning"])
-        if public_url:
-            add_field(embed, "🌐 Connection URL", public_url, False)
-        else:
-            add_field(embed, "🌐 Connection URL",
-                      f"Not configured. Set {url_keys[service]} in the bot .env.", False)
-        add_field(embed, "ℹ️ Scope",
-                  "This controls the host's systemd tunnel service, not a per-VPS tunnel. "
-                  "Configure its tunnel target separately before starting it.", False)
-        await interaction.followup.send(embed=embed,
-                                        view=HostTunnelControlView(interaction.user.id, service, unit),
-                                        ephemeral=True)
+        await interaction.response.send_message(
+            embed=create_embed(f"{provider.upper()} · {vps['container_name']}",
+                               "Creates a fresh tunnel from this selected LXC container only. Use Start, Stop, or Status below.",
+                               COLORS["network"]),
+            view=VpsTunnelControlView(interaction.user.id, vps, provider), ephemeral=True)
+
+    async def _sshx(self, interaction: discord.Interaction) -> None:
+        await self._open_tunnel_panel(interaction, "sshx")
+
+    async def _pinggy(self, interaction: discord.Interaction) -> None:
+        await self._open_tunnel_panel(interaction, "pinggy")
 
     # ── ports ────────────────────────────────────────────────────────────────
     async def _ports(self, interaction: discord.Interaction) -> None:
@@ -13967,9 +14013,6 @@ HOST_SERVICE_UNITS: Dict[str, str] = {
     "vbot": "vbot.service",
     "ssh": "ssh.service",
     "sshd": "sshd.service",
-    "sshx": "sshx.service",
-    "pinggy": "pinggy.service",
-    "cloudflared": "cloudflared.service",
     "nginx": "nginx.service",
     "fail2ban": "fail2ban.service",
     "docker": "docker.service",
