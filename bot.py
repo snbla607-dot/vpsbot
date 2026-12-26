@@ -8234,7 +8234,13 @@ echo "STATE=starting"; tail -n 20 "$LOG" 2>/dev/null || true
 """
     else:
         body = """
-if [ -s "$PID" ] && kill -0 "$(cat "$PID")" 2>/dev/null; then echo "STATE=active"; tail -n 30 "$LOG" 2>/dev/null || true; exit 0; fi
+if [ -s "$PID" ] && kill -0 "$(cat "$PID")" 2>/dev/null; then
+ echo "STATE=active"
+ URL="$(grep -Eo "$URL_PATTERN" "$LOG" 2>/dev/null | head -n 1 || true)"
+ [ -z "$URL" ] || echo "URL=$URL"
+ tail -n 30 "$LOG" 2>/dev/null || true
+ exit 0
+fi
 rm -f "$PID"
 command -v ssh >/dev/null 2>&1 || { echo "ERROR=OpenSSH client is missing; install openssh-client."; exit 2; }
 if ! awk '$2 ~ /:0016$/ && $4 == "0A" { found=1 } END { exit !found }' /proc/net/tcp /proc/net/tcp6 2>/dev/null; then
